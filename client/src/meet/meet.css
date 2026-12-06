@@ -1,0 +1,82 @@
+/* ─────────────────────────────────────────────────────────────
+   src/meet/meet.css  —  fixes on top of LiveKit's room styles
+   ─────────────────────────────────────────────────────────────
+   Chat panel: LiveKit's close (×) is a faint transparent icon, and on
+   phones the panel is fixed to the top of the screen — under the
+   Baatcheet top bar, which hides the ×. Keep the panel inside the video
+   area and give the × a clear button.
+   ───────────────────────────────────────────────────────────── */
+
+.allatone-meet .lk-chat-header {
+  font-weight: 700;
+  border-bottom: 1px solid var(--lk-border-color);
+}
+
+.allatone-meet .lk-chat-header .lk-close-button {
+  right: 12px;
+  transform: none;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 10px;
+  background-color: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+.allatone-meet .lk-chat-header .lk-close-button:hover {
+  background-color: rgba(255, 255, 255, 0.18);
+}
+.allatone-meet .lk-chat-header .lk-close-button svg {
+  width: 18px;
+  height: 18px;
+}
+
+@media (max-width: 600px) {
+  .allatone-meet .lk-chat {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    bottom: var(--lk-control-bar-height);
+    width: auto;
+    max-width: none;
+    z-index: 20;
+  }
+}
+
+/* Your own shared screen is NOT played back to you — showing it would
+   repeat itself forever ("infinite mirror") when you share your whole
+   screen. A calm "you're presenting" panel takes its place. */
+.allatone-meet .lk-participant-media-video[data-lk-source='screen_share'][data-lk-local-participant='true'] {
+  visibility: hidden;
+}
+.allatone-meet .lk-participant-tile:has(.lk-participant-media-video[data-lk-source='screen_share'][data-lk-local-participant='true'])::before {
+  content: 'You’re presenting — everyone sees your screen';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  text-align: center;
+  font-weight: 700;
+  color: #a7f3d0;
+  background: radial-gradient(circle at center, rgba(16, 185, 129, 0.18), #111 70%);
+  border: 2px solid #10b981;
+  border-radius: var(--lk-border-radius);
+}
+
+/* Our own saved chat replaces LiveKit's (which can't keep files or history) */
+.allatone-meet .lk-chat-toggle,
+.allatone-meet .lk-chat {
+  display: none !important;
+}
+
+/* Hide people: the shared screen takes the whole stage (the column of people goes) */
+.allatone-meet[data-hide-people] .lk-focus-layout {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.allatone-meet[data-hide-people] .lk-focus-layout > .lk-carousel {
+  display: none;
+}

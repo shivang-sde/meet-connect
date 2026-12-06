@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'self'">
+<title>Incoming call — Allatone</title>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; font-family: "Segoe UI", system-ui, sans-serif; overflow: hidden; user-select: none; }
+  :root { --bg: #ffffff; --fg: #0f172a; --sub: #475569; --line: #e2e8f0; --shadow: 0 10px 30px rgba(15, 23, 42, .18); }
+  :root[data-theme="dark"] { --bg: #0f172a; --fg: #ffffff; --sub: #cbd5e1; --line: rgba(255,255,255,.12); --shadow: 0 10px 30px rgba(0, 0, 0, .5); }
+  .card { box-sizing: border-box; height: 100%; padding: 16px; border-radius: 18px; background: var(--bg); color: var(--fg); display: flex; flex-direction: column; gap: 14px; border: 1px solid var(--line); box-shadow: var(--shadow); }
+  .top { display: flex; align-items: center; gap: 12px; }
+  .av { position: relative; width: 48px; height: 48px; flex: none; border-radius: 50%; background: #059669; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 700; }
+  .av::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 2px solid rgba(16,185,129,.6); animation: p 1.4s ease-out infinite; }
+  @keyframes p { from { transform: scale(.9); opacity: 1 } to { transform: scale(1.35); opacity: 0 } }
+  .who { min-width: 0; }
+  .who b { display: block; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .who span { display: block; font-size: 12.5px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .btns { display: flex; justify-content: flex-end; gap: 8px; }
+  button { border: 0; border-radius: 10px; padding: 9px 14px; font: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer; color: #fff; }
+  .no { background: #e11d48; } .no:hover { background: #be123c; }
+  .yes { background: #059669; } .yes:hover { background: #047857; }
+  .wait { display: none; font-size: 11px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: #b45309; }
+  .waiting .wait { display: block; }
+  .waiting .av { background: #f59e0b; } .waiting .av::after { animation: none; border-color: transparent; }
+</style>
+</head>
+<body>
+  <div class="card" role="alertdialog" aria-labelledby="name">
+    <div class="top"><div class="av" id="av">?</div><div class="who"><span class="wait" id="wait"></span><b id="name">Someone</b><span id="sub">is calling you</span></div></div>
+    <div class="btns" id="btns"></div>
+  </div>
+  <script src="call.js"></script>
+</body>
+</html>

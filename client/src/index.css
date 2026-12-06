@@ -1,0 +1,182 @@
+/* ─────────────────────────────────────────────────────────── */
+/*  src/index.css  —  Corporate Professional Styling          */
+/*  REPLACE your existing src/index.css with this              */
+/* ─────────────────────────────────────────────────────────── */
+
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    font-family: 'Inter', system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    /* App zoom (ZoomControl): everything is rem, so this scales the UI */
+    font-size: calc(16px * var(--app-zoom, 1));
+  }
+
+  /* Desktop UI scales with screen width. The layout is designed for
+     a 1920px-wide viewport; narrower desktops (e.g. a 1920 laptop
+     at 125% Windows scaling = 1536px) shrink everything in
+     proportion instead of looking zoomed-in: 12.8px at ≤1536px →
+     16px at 1920px. Sizes must be in rem (incl. Tailwind arbitrary
+     values) to follow this. Phones/tablets keep the 16px default. */
+  @media (min-width: 1024px) {
+    html {
+      font-size: calc(clamp(12.8px, 0.8333vw, 16px) * var(--app-zoom, 1));
+    }
+  }
+
+  body {
+    @apply bg-slate-50 text-slate-900;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: 'Plus Jakarta Sans', sans-serif;
+    @apply tracking-tight;
+  }
+}
+
+@layer components {
+
+  /* ── Buttons ─────────────────────────────────────── */
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-brand-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-brand-800 hover:shadow-card-hover focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:shadow-sm;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 border border-slate-200 shadow-sm transition-all hover:bg-slate-50 hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2;
+  }
+
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2;
+  }
+
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900;
+  }
+
+  .btn-icon {
+    @apply inline-flex items-center justify-center w-9 h-9 rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-700;
+  }
+
+  /* ── Inputs ──────────────────────────────────────── */
+  .input-field {
+    @apply block w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm placeholder:text-slate-400 transition focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20;
+  }
+
+  .input-label {
+    @apply block text-sm font-medium text-slate-700 mb-1.5;
+  }
+
+  /* ── Cards ───────────────────────────────────────── */
+  .card {
+    @apply rounded-xl bg-white shadow-card ring-1 ring-slate-200/60;
+  }
+
+  .card-elevated {
+    @apply rounded-xl bg-white shadow-elevated ring-1 ring-slate-200/60;
+  }
+
+  /* ── Stat cards ──────────────────────────────────── */
+  .stat-card {
+    @apply rounded-xl bg-white p-5 shadow-card ring-1 ring-slate-200/60 transition hover:shadow-card-hover;
+  }
+
+  /* ── Badges ──────────────────────────────────────── */
+  .badge {
+    @apply inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium ring-1 ring-inset;
+  }
+
+  .badge-success {
+    @apply bg-emerald-50 text-emerald-700 ring-emerald-200;
+  }
+
+  .badge-warning {
+    @apply bg-amber-50 text-amber-700 ring-amber-200;
+  }
+
+  .badge-danger {
+    @apply bg-red-50 text-red-700 ring-red-200;
+  }
+
+  .badge-info {
+    @apply bg-brand-50 text-brand-700 ring-brand-200;
+  }
+
+  .badge-neutral {
+    @apply bg-slate-100 text-slate-700 ring-slate-200;
+  }
+
+  .badge-purple {
+    @apply bg-purple-50 text-purple-700 ring-purple-200;
+  }
+
+  /* ── Section header ──────────────────────────────── */
+  .section-header {
+    @apply text-xs font-semibold uppercase tracking-wider text-slate-500;
+  }
+
+  /* ── Table ───────────────────────────────────────── */
+  .table-modern {
+    @apply min-w-full;
+  }
+
+  .table-modern th {
+    @apply px-5 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider bg-slate-50 border-b border-slate-200;
+  }
+
+  .table-modern td {
+    @apply px-5 py-4 text-sm border-b border-slate-100;
+  }
+
+  .table-modern tbody tr {
+    @apply transition hover:bg-slate-50/50;
+  }
+
+  /* ── Avatar ──────────────────────────────────────── */
+  .avatar {
+    @apply inline-flex items-center justify-center rounded-full font-semibold text-sm shrink-0;
+  }
+
+  .avatar-brand {
+    @apply bg-gradient-to-br from-brand-500 to-brand-700 text-white;
+  }
+
+  .avatar-emerald {
+    @apply bg-gradient-to-br from-emerald-400 to-emerald-600 text-white;
+  }
+
+  .avatar-amber {
+    @apply bg-gradient-to-br from-amber-400 to-amber-600 text-white;
+  }
+}
+
+/* Global thin scrollbar */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 3px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}

@@ -1,0 +1,56 @@
+{
+  "name": "allatone-connect",
+  "productName": "Allatone Connect",
+  "version": "1.11.0",
+  "description": "Allatone Connect for Windows — chat, calls and meetings",
+  "author": "Allatone",
+  "private": true,
+  "main": "src/main.js",
+  "allatoneApp": "connect",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --url=http://localhost:5190",
+    "dist": "electron-builder --win nsis --x64 --publish never",
+    "pack": "electron-builder --win dir --x64 --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.10",
+    "koffi": "3.3.2",
+    "ws": "8.18.3"
+  },
+  "devDependencies": {
+    "electron": "44.7.0",
+    "electron-builder": "26.17.0"
+  },
+  "build": {
+    "appId": "in.allatone.connect",
+    "productName": "Allatone Connect",
+    "copyright": "Allatone",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["src/**/*", "package.json"],
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "icon": "build/connect.ico",
+      "artifactName": "Allatone-Connect-Setup.${ext}",
+      "signAndEditExecutable": true
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Allatone Connect",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "installerIcon": "build/connect.ico",
+      "uninstallerIcon": "build/connect.ico",
+      "uninstallDisplayName": "Allatone Connect",
+      "include": "build/installer-connect.nsh"
+    },
+    "protocols": [{ "name": "Allatone Connect", "schemes": ["allatone-connect"] }],
+    "publish": [{ "provider": "generic", "url": "https://connect.allatone.in/downloads/" }],
+    "extraResources": [{ "from": "build/connect.ico", "to": "icon.ico" }]
+  }
+}

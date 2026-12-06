@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Allatone</title>
+<style>
+  body { margin: 0; height: 100vh; display: flex; align-items: center; justify-content: center; background: #f6f8fc; font-family: "Segoe UI", system-ui, sans-serif; color: #0f172a; }
+  .card { text-align: center; max-width: 420px; padding: 32px; }
+  img { width: 72px; height: 72px; }
+  h1 { font-size: 22px; margin: 16px 0 6px; }
+  p { color: #475569; font-size: 14px; margin: 0 0 18px; }
+  button { background: #2563eb; color: #fff; border: 0; border-radius: 12px; padding: 11px 22px; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+  small { display: block; margin-top: 14px; color: #94a3b8; font-size: 12px; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <img src="mark.png" alt="Allatone">
+    <h1>Can’t reach Allatone</h1>
+    <p>Check the internet connection. We’ll try again on our own every 15 seconds.</p>
+    <button id="retry" type="button">Try again</button>
+    <small id="why"></small>
+  </div>
+  <script>
+    const q = new URLSearchParams(location.search);
+    const url = q.get('url') || '';
+    document.getElementById('why').textContent = q.get('why') || '';
+    const go = () => { if (/^https?:/.test(url)) location.href = url; };
+    document.getElementById('retry').addEventListener('click', go);
+    setInterval(go, 15000);
+  </script>
+</body>
+</html>

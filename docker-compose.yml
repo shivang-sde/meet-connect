@@ -1,0 +1,69 @@
+# ─────────────────────────────────────────────────────────────
+# Allatone Connect — production (same server as HRMS, its own containers and database)
+# ─────────────────────────────────────────────────────────────
+# Put this folder at /root/connect with server/.env filled in (see server/.env.example).
+# It joins HRMS's Docker network, so the two servers reach each other by name:
+#   Connect → HRMS   http://hrms_service:3000      (HRMS_API_URL)
+#   HRMS → Connect   http://connect_service:3200   (CONNECT_API_URL in HRMS's .env)
+# The host nginx sends connect.allatone.in: /api → 127.0.0.1:3200, the rest → 127.0.0.1:8090.
+# Names of HRMS's network and volumes: check with `docker network ls` / `docker volume ls`
+# and set HRMS_NETWORK / HRMS_RECORDINGS_VOLUME / HRMS_UPLOADS_VOLUME in /root/connect/.env if different.
+# ─────────────────────────────────────────────────────────────
+
+services:
+  connect-backend:
+    image: ashish2429/connect-backend:1.0.0
+    container_name: connect_service
+    restart: always
+    env_file: ./server/.env
+    environment:
+      NODE_ENV: production
+      TZ: Asia/Kolkata
+    ports:
+      - "127.0.0.1:3200:3200"
+    volumes:
+      - recordings:/recordings                       # meeting recordings from LiveKit Egress (shared with HRMS's Egress)
+      - uploads:/app/uploads                          # chat files from before the Oracle bucket (read from HRMS's volume)
+      - /root/hrms/secrets/oci:/app/secrets/oci:ro    # the same Oracle bucket settings as HRMS
+      - ./logs:/app/logs
+    networks:
+      - hrms
+    stop_grace_period: 20s
+    deploy:
+      resources:
+        limits:
+          memory: 1024M
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3200/api/health', r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  connect-frontend:
+    image: ashish2429/connect-frontend:1.0.0
+    container_name: connect_frontend
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8090:80"
+    networks:
+      - hrms
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+volumes:
+  recordings:
+    external: true
+    name: ${HRMS_RECORDINGS_VOLUME:-hrms_recordings_data}
+  uploads:
+    external: true
+    name: ${HRMS_UPLOADS_VOLUME:-hrms_uploads_data}
+
+networks:
+  hrms:
+    external: true
+    name: ${HRMS_NETWORK:-hrms_hrms_network}

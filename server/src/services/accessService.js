@@ -1,0 +1,43 @@
+// ─────────────────────────────────────────────────────────────
+// src/services/accessService.js  —  who may do what (from HRMS Roles & Permissions)
+// ─────────────────────────────────────────────────────────────
+// The people copy (services/directory.js) brings each account's role, whether it
+// has Full access, and its permission keys, as HRMS works them out. Here they are
+// read back the way HRMS's own accessService does it, so every check in the chat
+// and meeting code (can(req, 'meetings.create') …) means the same thing.
+//   getAccess(userId) → { userId, role, ownRole, fullAccess, roleId, roleName, permissions:Set, isActive } | null
+//   can(req, key)     → true / false
+// Cached for 30 s, like HRMS (a deactivation reaches Connect at the next sync).
+// ─────────────────────────────────────────────────────────────
+
+const { pool } = require('../config/db');
+
+const TTL_MS = 30 * 1000;
+const cache = new Map();
+
+async function getAccess(userId) {
+  const hit = cache.get(userId);
+  if (hit && Date.now() - hit.at < TTL_MS) return hit.access;
+  const [[u]] = await pool.query('SELECT id, role, role_id, role_name, full_access, permissions, is_active FROM users WHERE id = ?', [userId]);
+  if (!u) return null;
+  let keys = u.permissions;
+  if (typeof keys === 'string') { try { keys = JSON.parse(keys); } catch { keys = []; } }
+  const full = u.role === 'super_admin' || !!u.full_access;
+  const access = {
+    userId: u.id,
+    role: full ? 'super_admin' : u.role,
+    ownRole: u.role,
+    fullAccess: full,
+    roleId: u.role_id || null,
+    roleName: u.role_name || u.role,
+    permissions: new Set(Array.isArray(keys) ? keys : []),
+    isActive: !!u.is_active,
+  };
+  cache.set(userId, { at: Date.now(), access });
+  return access;
+}
+
+function invalidateUser(userId) { if (userId) cache.delete(userId); else cache.clear(); }
+const can = (req, key) => !!req.user?.permissions?.has(key);
+
+module.exports = { getAccess, invalidateUser, can };

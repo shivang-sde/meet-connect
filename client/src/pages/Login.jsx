@@ -1,0 +1,131 @@
+// ─────────────────────────────────────────────────────────────
+// src/pages/Login.jsx  —  Sign in to Allatone Connect (every role: staff, interns, clients)
+// ─────────────────────────────────────────────────────────────
+// The shared Allatone sign-in screen (components/login/LoginShell) with
+// the form: email, password (show / hide), Remember me, Forgot
+// password and the two-step code. Everyone gets the same screen — it
+// does not take the last user's theme, 3D look or dark mode.
+// ─────────────────────────────────────────────────────────────
+
+import { useState } from 'react';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import toast from 'react-hot-toast';
+import { ArrowRight, Eye, EyeOff, Loader2, Lock, Mail, ShieldCheck } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import ForgotPasswordModal from '../components/ForgotPasswordModal';
+import LoginShell, { BUTTON, BUTTON_BG } from '../components/login/LoginShell';
+
+const EMAIL_KEY = 'login.email';
+const read = (k) => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
+const write = (k, v) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch { /* storage blocked */ } };
+
+// back to the page they asked for, with its details (a meeting link, /chatapp?c=…)
+const afterLogin = (location) => { const f = location.state?.from; return f?.pathname ? `${f.pathname}${f.search || ''}${f.hash || ''}` : '/chatapp'; };
+
+export default function Login() {
+  const { login, verifyMfa, isAuthenticated, loading } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const saved = read(EMAIL_KEY);
+  const [email, setEmail] = useState(saved);
+  const [password, setPassword] = useState('');
+  const [remember, setRemember] = useState(!!saved);
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [forgot, setForgot] = useState(false);
+  const [mfa, setMfa] = useState(null);          // challenge token after the password
+  const [code, setCode] = useState('');
+  const [backup, setBackup] = useState(false);
+
+  if (!loading && isAuthenticated) return <Navigate to={afterLogin(location)} replace />;
+
+  async function submit(e) {
+    e.preventDefault();
+    if (!email.trim() || !password) { toast.error('Enter your email and password'); return; }
+    setBusy(true);
+    try {
+      const r = await login(email.trim(), password);
+      write(EMAIL_KEY, remember ? email.trim() : '');
+      if (r?.mfaRequired) { setMfa(r.mfaToken); setCode(''); setBackup(false); return; }
+      toast.success('Welcome back!');
+      navigate(afterLogin(location), { replace: true });
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Invalid email or password');
+    } finally { setBusy(false); }
+  }
+
+  async function submitCode(e) {
+    e.preventDefault();
+    const c2 = code.trim();
+    if (backup ? !/^[a-z0-9]{4}-?[a-z0-9]{4}$/i.test(c2) : !/^\d{6}$/.test(c2)) { toast.error(backup ? 'Enter a backup code like ab12-cd34' : 'Enter the 6-digit code'); return; }
+    setBusy(true);
+    try {
+      await verifyMfa(mfa, c2);
+      toast.success('Welcome back!');
+      navigate(afterLogin(location), { replace: true });
+    } catch (err) {
+      const msg = err.response?.data?.message || 'That code is not right';
+      toast.error(msg);
+      // Expired / used-up challenge or a lock → start again from the password
+      if (/password again|locked/i.test(msg)) { setMfa(null); setPassword(''); }
+      setCode('');
+    } finally { setBusy(false); }
+  }
+
+  return (
+    <>
+      <LoginShell product="Allatone Connect" title={mfa ? 'Two-step verification' : 'Welcome back'}
+        subtitle={mfa ? (backup ? 'Enter one of your backup codes' : 'Enter the 6-digit code from your authenticator app') : 'Sign in to Allatone Connect'}>
+        {({ c, input }) => (mfa ? (
+          <form onSubmit={submitCode} noValidate className="mt-7 space-y-5">
+            <div>
+              <label htmlFor="login-code" className={`mb-2 block text-[0.9375rem] font-semibold ${c.label}`}>{backup ? 'Backup code' : 'Authentication code'}</label>
+              <div className="relative">
+                <ShieldCheck className={`pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 ${c.icon}`} />
+                <input id="login-code" key={backup ? 'b' : 'a'} autoFocus autoComplete="one-time-code" inputMode={backup ? 'text' : 'numeric'} maxLength={backup ? 9 : 6} value={code}
+                  onChange={(e) => setCode(backup ? e.target.value : e.target.value.replace(/\D/g, ''))} placeholder={backup ? 'ab12-cd34' : '123456'}
+                  className={`${input} text-[1.25rem] font-semibold tracking-[0.35em]`} />
+              </div>
+              <p className={`mt-2 text-[0.875rem] ${c.sub}`}>Signing in as <b>{email.trim()}</b></p>
+            </div>
+            <button type="submit" disabled={busy} className={BUTTON} style={BUTTON_BG}>
+              {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : null}{busy ? 'Checking…' : 'Verify and sign in'}{!busy && <ArrowRight className="h-5 w-5" />}
+            </button>
+            <div className="flex items-center justify-between gap-3 text-[0.9375rem]">
+              <button type="button" onClick={() => { setMfa(null); setPassword(''); }} className={`font-semibold hover:underline ${c.label}`}>← Back</button>
+              <button type="button" onClick={() => { setBackup((b) => !b); setCode(''); }} className="font-semibold text-blue-600 hover:underline">{backup ? 'Use the app code' : 'Lost your phone? Use a backup code'}</button>
+            </div>
+          </form>
+        ) : (
+          <form onSubmit={submit} noValidate className="mt-7 space-y-5">
+            <div>
+              <label htmlFor="login-email" className={`mb-2 block text-[0.9375rem] font-semibold ${c.label}`}>Email address</label>
+              <div className="relative">
+                <Mail className={`pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 ${c.icon}`} />
+                <input id="login-email" type="email" autoComplete="username" autoFocus={!saved} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" className={input} />
+              </div>
+            </div>
+            <div>
+              <label htmlFor="login-password" className={`mb-2 block text-[0.9375rem] font-semibold ${c.label}`}>Password</label>
+              <div className="relative">
+                <Lock className={`pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 ${c.icon}`} />
+                <input id="login-password" type={show ? 'text' : 'password'} autoComplete="current-password" autoFocus={!!saved} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Enter your password" className={`${input} pr-12`} />
+                <button type="button" onClick={() => setShow((s) => !s)} aria-label={show ? 'Hide password' : 'Show password'} className={`absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1.5 hover:bg-slate-500/10 ${c.icon}`}>{show ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}</button>
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <label className={`flex cursor-pointer items-center gap-2.5 text-[0.9375rem] ${c.label}`}>
+                <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} className="h-5 w-5 rounded border-slate-300 text-blue-600 focus:ring-blue-500" />Remember me
+              </label>
+              <button type="button" onClick={() => setForgot(true)} className="text-[0.9375rem] font-semibold text-blue-600 hover:underline">Forgot password?</button>
+            </div>
+            <button type="submit" disabled={busy} className={BUTTON} style={BUTTON_BG}>
+              {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : null}{busy ? 'Signing in…' : 'Sign in'}{!busy && <ArrowRight className="h-5 w-5" />}
+            </button>
+          </form>
+        ))}
+      </LoginShell>
+      {forgot && <ForgotPasswordModal onClose={() => setForgot(false)} />}
+    </>
+  );
+}
