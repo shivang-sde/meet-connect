@@ -1,0 +1,20 @@
+# Optional override — attach meeting-api to the existing HRMS Docker network.
+# Use only when HRMS/CRM must reach Connect container-to-container.
+#   docker compose -f docker-compose.yml -f deploy/compose.hrms-network.yaml up -d --build
+# The network already exists on the production server. Do not create or recreate it.
+# Production HRMS container: sells-hrms-app (host 8080 -> container 8080).
+# Set HRMS_API_URL=http://sells-hrms-app:8080 in .env when this override is used.
+# This override adds alias connect_service so HRMS can reach Connect at
+# http://connect_service:3200. It does not mount or touch HRMS data.
+services:
+  meeting-api:
+    networks:
+      meeting_internal: {}
+      hrms_network:
+        aliases:
+          - connect_service
+
+networks:
+  hrms_network:
+    external: true
+    name: sellshrms_hrms-network

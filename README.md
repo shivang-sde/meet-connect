@@ -4,9 +4,9 @@ Chat, calls and meetings as their own product. Connect has its own codebase, ser
 
 | Folder       | What it is                                                                          | Runs as                                                                                                |
 | ------------ | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `server/`  | API (Node / Express / socket.io / LiveKit), own MySQL database `allatone_connect` | `ashish2429/connect-backend` · container `connect_service` :3200                                  |
-| `client/`  | Website (React / Vite)                                                              | `ashish2429/connect-frontend` · container `connect_frontend` :8090 → https://connect.allatone.in |
-| `desktop/` | Allatone Connect for Windows (Electron)                                             | `Allatone-Connect-Setup.exe`, updates from `connect.allatone.in/downloads/`                        |
+| `server/`  | API (Node / Express / socket.io / LiveKit), own MySQL database `allatone_connect` | `meeting-api:1.0.0` · container `meeting-api` :3200 (loopback)                                  |
+| `client/`  | Website (React / Vite)                                                              | `meeting-web:1.0.0` · container `meeting-web` :8092 (loopback) → https://meet.sellspark.in |
+| `desktop/` | Allatone Connect for Windows (Electron)                                             | `Allatone-Connect-Setup.exe`, updates from `meet.sellspark.in/downloads/`                        |
 
 ## What stays in HRMS
 
@@ -44,22 +44,24 @@ Both directions use the shared secret `CONNECT_SHARED_SECRET`, set to the same v
 
 ## First deployment (Connect running next to HRMS, HRMS still `local`)
 
-1. **DNS.** Add an A record for `connect.allatone.in` pointing to the same server.
-2. **Database.** `CREATE DATABASE allatone_connect CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;` and give the DB user access.
-3. **Files.** Put this folder at `/root/connect` and copy `server/.env.example` to `server/.env`. Fill it in, copying the LiveKit, TURN, OCI and bucket values from HRMS's `.env`.
-   - New random values: `JWT_*`, `CONNECT_SHARED_SECRET` (`openssl rand -hex 48`).
-4. **HRMS `.env`.** Add `CONNECT_SHARED_SECRET` (the same value) and `CONNECT_API_URL=http://connect_service:3200`, and keep `CONNECT_MODE=local`. Restart HRMS's backend.
-5. **Tables.** `docker compose run --rm connect-backend node scripts/migrate.js --run`
-6. **Start.** `docker compose up -d`, then check that people arrived: `docker logs connect_service`.
-7. **nginx.** `sudo certbot certonly --nginx -d connect.allatone.in`, add `nginx-host.conf` to the host nginx, then `sudo nginx -t && sudo systemctl reload nginx`.
+See `deploy/README.md`, `deploy/ENVIRONMENT.md` and `deploy/CHECKLIST.md` for the full self-contained Docker deployment on `https://meet.sellspark.in`.
+
+1. **DNS.** Add an A record for `meet.sellspark.in` pointing to the server. Temporary LiveKit signalling uses `wss://meet.sellspark.in/livekit` on the same hostname, so `livekit.sellspark.in` DNS is only needed later for the permanent dedicated-hostname migration.
+2. **Database and LiveKit.** Compose starts its own `meeting-db` MySQL service (creates `allatone_connect` on first start with a fresh volume) and a self-hosted `livekit` service (`livekit/livekit-server:v1.14.1`).
+3. **Files.** Put this folder on the server and copy the root `.env.example` to `.env`. Fill it in. LiveKit now uses new self-hosted credentials (`LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`), not HRMS's values; copy TURN, OCI and bucket values from HRMS's `.env` where still needed.
+   - New random values: `JWT_*`, `CONNECT_SHARED_SECRET`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` (see `deploy/ENVIRONMENT.md` and `deploy/README.md` section 13).
+   - Open host firewall/security group TCP 7881 and UDP 7882 for LiveKit media; keep TCP 7880 loopback only behind Nginx.
+4. **HRMS `.env`.** Add `CONNECT_SHARED_SECRET` (the same value) and `CONNECT_API_URL=http://connect_service:3200`, and keep `CONNECT_MODE=local`. Restart HRMS's backend. Use `deploy/compose.hrms-network.yaml` so Connect joins `sellshrms_hrms-network`.
+5. **Start.** Build and start the database first: `docker compose build`, `docker compose up -d meeting-db`, wait for healthy, then run `docker compose run --rm meeting-api node scripts/migrate.js` (dry run) and `docker compose run --rm meeting-api node scripts/migrate.js --run`. Then start the stack: `docker compose up -d` (add `-f deploy/compose.hrms-network.yaml` when HRMS integration is enabled). Check people arrived: `docker compose logs meeting-api`.
+6. **nginx.** Install `meet.sellspark.in` into `/etc/nginx/conf.d/meet.sellspark.in.conf` (it includes the temporary `/livekit/` route). If no certificate exists yet, first install `deploy/nginx/meet.sellspark.in.acme.conf`, run `sudo certbot certonly --webroot -w /var/www/certbot -d meet.sellspark.in`, then replace it with `deploy/nginx/meet.sellspark.in.conf`. Run `sudo nginx -t && sudo systemctl reload nginx`. The `livekit.sellspark.in` templates are kept for the later permanent migration (add DNS, issue its certificate, install `livekit.sellspark.in.conf`, then change only `LIVEKIT_URL` to `wss://livekit.sellspark.in` and recreate `meeting-api`). See `deploy/README.md` section 12 for all procedures.
 
 ## Switch-over (a quiet moment, a few minutes)
 
 1. In HRMS's `.env`, set `CONNECT_MODE=remote`, then `docker compose up -d backend` in `/root/hrms`. HRMS stops writing chats and meetings.
 2. Copy the existing chats, calls and meetings across once:
-   `docker compose run --rm connect-backend node scripts/import-from-hrms.js` (counts only), then the same command with `--run`.
+   `docker compose run --rm meeting-api node scripts/import-from-hrms.js` (counts only), then the same command with `--run`.
    It needs `HRMS_DB_*` in `server/.env` (read access is enough). It's safe to run again.
-3. Tell everyone to use **connect.allatone.in** or the **Allatone Connect** Windows app. Files and recordings stay in the same bucket.
+3. Tell everyone to use **meet.sellspark.in** or the **Allatone Connect** Windows app. Files and recordings stay in the same bucket.
 
 HRMS's old Connect tables stay as they were. Remove them only once you're happy.
 
@@ -71,7 +73,7 @@ HRMS's old Connect tables stay as they were. Remove them only once you're happy.
 
 ## Not done yet
 
-- **HRMS screens after the switch.** HRMS's own chat pages, call pop-ups and meeting widgets must open connect.allatone.in instead (until then they show "moved" errors in remote mode). This is the next step before switching.
+- **HRMS screens after the switch.** HRMS's own chat pages, call pop-ups and meeting widgets must open meet.sellspark.in instead (until then they show "moved" errors in remote mode). This is the next step before switching.
 - **Allatone for Android.** The phone app shows HRMS. Calls and chat need it to open Connect, or a Connect APK.
 - **Data retention for Connect data.** HRMS's nightly clean-up skips Connect in remote mode; Connect needs its own job reading HRMS's Settings → Data retention.
 - **Opening Word, Excel and PowerPoint chat files** in Allatone Office. Connect downloads them for now.

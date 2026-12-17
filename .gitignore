@@ -9,7 +9,7 @@ dist/
 # Build outputs, not sources. `client/public/downloads/` holds the generated
 # Windows installer (Allatone-Connect-Setup.exe, ~121 MB) and its .blockmap.
 # They are produced by the electron-builder release step and published to
-# connect.allatone.in/downloads/ — keep them out of Git history and copy them
+# meet.sellspark.in/downloads/ — keep them out of Git history and copy them
 # to the host during deployment instead.
 client/public/downloads/
 

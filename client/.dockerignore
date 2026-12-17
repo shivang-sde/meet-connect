@@ -2,3 +2,10 @@ node_modules
 dist
 .env
 .env.*
+!.env.example
+.git
+.gitignore
+.verify
+*.log
+Dockerfile
+.dockerignore

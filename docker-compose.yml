@@ -1,69 +1,157 @@
 # ─────────────────────────────────────────────────────────────
-# Allatone Connect — production (same server as HRMS, its own containers and database)
-# ─────────────────────────────────────────────────────────────
-# Put this folder at /root/connect with server/.env filled in (see server/.env.example).
-# It joins HRMS's Docker network, so the two servers reach each other by name:
-#   Connect → HRMS   http://hrms_service:3000      (HRMS_API_URL)
-#   HRMS → Connect   http://connect_service:3200   (CONNECT_API_URL in HRMS's .env)
-# The host nginx sends connect.allatone.in: /api → 127.0.0.1:3200, the rest → 127.0.0.1:8090.
-# Names of HRMS's network and volumes: check with `docker network ls` / `docker volume ls`
-# and set HRMS_NETWORK / HRMS_RECORDINGS_VOLUME / HRMS_UPLOADS_VOLUME in /root/connect/.env if different.
+# Meeting platform — self-contained production deployment
+# Builds its own images from ./server and ./client.
+# Host Nginx terminates HTTPS for meet.sellspark.in and proxies to the
+# loopback ports below. Copy .env.example to .env and fill it in first.
 # ─────────────────────────────────────────────────────────────
 
+name: meeting-platform
+
 services:
-  connect-backend:
-    image: ashish2429/connect-backend:1.0.0
-    container_name: connect_service
-    restart: always
-    env_file: ./server/.env
+  meeting-db:
+    image: mysql:8.0
+    container_name: meeting-db
+    restart: unless-stopped
     environment:
-      NODE_ENV: production
-      TZ: Asia/Kolkata
-    ports:
-      - "127.0.0.1:3200:3200"
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+      MYSQL_DATABASE: ${DB_NAME:-allatone_connect}
+      MYSQL_USER: ${DB_USER:?Set DB_USER in .env}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      TZ: ${TZ:-Asia/Kolkata}
     volumes:
-      - recordings:/recordings                       # meeting recordings from LiveKit Egress (shared with HRMS's Egress)
-      - uploads:/app/uploads                          # chat files from before the Oracle bucket (read from HRMS's volume)
-      - /root/hrms/secrets/oci:/app/secrets/oci:ro    # the same Oracle bucket settings as HRMS
-      - ./logs:/app/logs
+      - meeting_mysql_data:/var/lib/mysql
     networks:
-      - hrms
-    stop_grace_period: 20s
-    deploy:
-      resources:
-        limits:
-          memory: 1024M
+      - meeting_internal
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p\"$${MYSQL_ROOT_PASSWORD}\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
     logging:
       driver: json-file
-      options: { max-size: "20m", max-file: "5" }
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  meeting-api:
+    build:
+      context: ./server
+    image: meeting-api:1.0.0
+    container_name: meeting-api
+    restart: unless-stopped
+    env_file:
+      - ./.env
+    environment:
+      NODE_ENV: production
+      TZ: ${TZ:-Asia/Kolkata}
+      DB_HOST: meeting-db
+      DB_PORT: 3306
+      # Browser-facing secure WebSocket URL. Temporary shared hostname:
+      # wss://meet.sellspark.in/livekit. After the DNS migration use
+      # wss://livekit.sellspark.in (dedicated hostname; see deploy/README.md).
+      LIVEKIT_URL: ${LIVEKIT_URL:-wss://meet.sellspark.in/livekit}
+      # Internal Docker DNS name and API port; never send this to browsers.
+      LIVEKIT_API_URL: http://livekit:7880
+      # Recording needs Egress and OCI storage (separate phase). Keep false.
+      RECORDINGS_ENABLED: "false"
+      RECORDINGS_DIR: /recordings
+    depends_on:
+      meeting-db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-3200}:3200"
+    volumes:
+      - meeting_uploads:/app/uploads
+      - meeting_recordings:/recordings
+    networks:
+      - meeting_internal
+    stop_grace_period: 20s
     healthcheck:
-      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3200/api/health', r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:3200/api/health', r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 30s
-
-  connect-frontend:
-    image: ashish2429/connect-frontend:1.0.0
-    container_name: connect_frontend
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:8090:80"
-    networks:
-      - hrms
     logging:
       driver: json-file
-      options: { max-size: "10m", max-file: "3" }
+      options:
+        max-size: "20m"
+        max-file: "5"
 
-volumes:
-  recordings:
-    external: true
-    name: ${HRMS_RECORDINGS_VOLUME:-hrms_recordings_data}
-  uploads:
-    external: true
-    name: ${HRMS_UPLOADS_VOLUME:-hrms_uploads_data}
+  livekit:
+    image: livekit/livekit-server:v1.14.1
+    container_name: meeting-livekit
+    restart: unless-stopped
+    environment:
+      # LiveKit config passed inline (official LIVEKIT_CONFIG mechanism).
+      # API key/secret come from root .env through Compose interpolation.
+      LIVEKIT_CONFIG: |
+        port: 7880
+        bind_addresses:
+          - "0.0.0.0"
+        log_level: info
+        rtc:
+          tcp_port: 7881
+          udp_port: 7882
+          use_external_ip: true
+        webhook:
+          api_key: ${LIVEKIT_API_KEY:?Set LIVEKIT_API_KEY in .env}
+          urls:
+            - https://meet.sellspark.in/api/meet/webhook
+        keys:
+          ${LIVEKIT_API_KEY:?Set LIVEKIT_API_KEY in .env}: ${LIVEKIT_API_SECRET:?Set LIVEKIT_API_SECRET in .env}
+    ports:
+      # API/WebSocket: loopback only; host Nginx terminates TLS and proxies
+      # /livekit/ on meet.sellspark.in now, or livekit.sellspark.in later.
+      - "127.0.0.1:${LIVEKIT_API_PORT:-7880}:7880"
+      # WebRTC ICE over TCP fallback. Must be reachable from browsers.
+      - "0.0.0.0:7881:7881/tcp"
+      # WebRTC ICE/UDP mux (single UDP port for all media). Must be reachable from browsers.
+      - "0.0.0.0:7882:7882/udp"
+    networks:
+      - meeting_internal
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:7880/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  meeting-web:
+    build:
+      context: ./client
+      args:
+        VITE_API_URL: ${VITE_API_URL:-}
+        VITE_HRMS_URL: ${VITE_HRMS_URL:-}
+        VITE_CONNECT_SETUP_URL: ${VITE_CONNECT_SETUP_URL:-}
+    image: meeting-web:1.0.0
+    container_name: meeting-web
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-8092}:80"
+    networks:
+      - meeting_internal
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 networks:
-  hrms:
-    external: true
-    name: ${HRMS_NETWORK:-hrms_hrms_network}
+  meeting_internal:
+    name: meeting-platform-internal
+    driver: bridge
+
+volumes:
+  meeting_mysql_data:
+    name: meeting_mysql_data
+  meeting_uploads:
+    name: meeting_uploads
+  meeting_recordings:
+    name: meeting_recordings

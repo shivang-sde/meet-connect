@@ -1,17 +1,16 @@
-# Allatone Connect API
-# Secrets are NOT in the image (.dockerignore) — docker compose passes .env.
 FROM node:22-slim
 
 ENV NODE_ENV=production
 WORKDIR /app
 
 COPY package*.json ./
-RUN npm ci --omit=dev && npm cache clean --force
+RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 
-COPY . .
-RUN mkdir -p uploads logs
+COPY --chown=node:node . .
+RUN mkdir -p uploads logs /recordings && chown -R node:node /app /recordings
+
+USER node
 
 EXPOSE 3200
 
-# node directly (not npm) so `docker stop` reaches the app and it shuts down cleanly
 CMD ["node", "src/app.js"]

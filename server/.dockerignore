@@ -3,6 +3,17 @@ node_modules
 .env.*
 !.env.example
 uploads
+recordings
 logs
 *.log
 secrets
+*.pem
+*.key
+*.crt
+*.p12
+test
+.git
+.gitignore
+.verify
+Dockerfile
+.dockerignore
