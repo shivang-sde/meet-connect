@@ -1,8 +1,8 @@
 // ─────────────────────────────────────────────────────────────
-// src/native/downloads.js  —  files made in the page, in Allatone for Android
+// src/native/downloads.js  —  files made in the page, in Sellspark for Android
 // ─────────────────────────────────────────────────────────────
 // A web view can't save a blob: or data: link by itself (a normal link is handled
-// by the app's download listener, MainActivity). Here those go to the AllatoneCall
+// by the app's download listener, MainActivity). Here those go to the SellsparkCall
 // plugin (saveFile, 1.2.4+), which puts them in the phone's Downloads. On an older
 // app, or on the website, the link behaves as it always did.
 // ─────────────────────────────────────────────────────────────
@@ -22,7 +22,7 @@ const toBase64 = (blob) => new Promise((resolve, reject) => {
 async function save(a) {
   const blob = await (await fetch(a.href)).blob();
   const name = a.getAttribute('download') || 'download';
-  await Capacitor.Plugins.AllatoneCall.saveFile({ name, mime: blob.type || 'application/octet-stream', data: await toBase64(blob) });
+  await Capacitor.Plugins.SellsparkCall.saveFile({ name, mime: blob.type || 'application/octet-stream', data: await toBase64(blob) });
 }
 
 export function installNativeDownloads() {

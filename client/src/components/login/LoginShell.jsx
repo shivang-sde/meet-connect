@@ -1,7 +1,7 @@
 // ─────────────────────────────────────────────────────────────
-// src/components/login/LoginShell.jsx  —  The Allatone sign-in screen
+// src/components/login/LoginShell.jsx  —  The Sellspark sign-in screen
 // ─────────────────────────────────────────────────────────────
-// The Allatone sign-in look (shared with HRMS, Files, Careers): dark
+// The Sellspark sign-in look (shared with HRMS, Files, Careers): dark
 // showcase on the left (logo, headline, feature tiles, badges, note), a
 // 3D glass dashboard on a glowing pedestal with floating cubes in the
 // middle (wide screens), a frosted sign-in card on the right, and
@@ -296,7 +296,7 @@ export default function LoginShell({ product, title, subtitle, children, below =
 
           <div className="relative mt-auto rounded-2xl border border-violet-400/30 bg-white/[0.05] p-5 pt-7 backdrop-blur-sm">
             <span className="absolute left-5 top-0 -translate-y-1/2 rounded-lg bg-blue-600 p-1.5 shadow-lg shadow-blue-600/40"><Sparkles className="h-4 w-4" /></span>
-            <p className="text-[0.9375rem] leading-relaxed text-slate-200">One login with Allatone HRMS: message a colleague, jump on a call or start a meeting — at home, on client sites or in the office.</p>
+            <p className="text-[0.9375rem] leading-relaxed text-slate-200">One login with Sellspark HRMS: message a colleague, jump on a call or start a meeting — at home, on client sites or in the office.</p>
           </div>
         </section>
 
@@ -324,7 +324,7 @@ export default function LoginShell({ product, title, subtitle, children, below =
               ))}
             </div>
             {below}
-            <p className={`mt-5 text-center text-[0.8125rem] ${c.foot}`}>© {new Date().getFullYear()} Allatone. All rights reserved.</p>
+            <p className={`mt-5 text-center text-[0.8125rem] ${c.foot}`}>© {new Date().getFullYear()} Sellspark. All rights reserved.</p>
           </div>
         </section>
       </div>

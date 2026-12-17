@@ -4,7 +4,7 @@
 // The /meet/<code> page does the "before joining" steps, then hands the
 // room over here. The room itself (MeetingLayer in MeetPage.jsx) is
 // mounted once in App, so it keeps running while you move around — chat,
-// schedule a meeting, anything — like a Allatone Connect call.
+// schedule a meeting, anything — like a Sellspark Connect call.
 //   openMeeting({ code, info, conn, choices })   join (replaces any other)
 //   setMeetMinimized(bool)                       full screen ↔ small window
 //   meetingEnded(id)                             that room disconnected

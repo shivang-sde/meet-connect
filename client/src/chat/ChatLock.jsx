@@ -54,7 +54,7 @@ export function LockGate({ hasPin, onSetPin, onUnlocked, compact = false }) {
         </form>
       ) : (
         <form onSubmit={reset} className="flex w-full max-w-[18rem] flex-col gap-2">
-          <p className="text-[0.8125rem] text-slate-600">Enter your Allatone account password. Your chat PIN is removed and every locked chat goes back to your list.</p>
+          <p className="text-[0.8125rem] text-slate-600">Enter your Sellspark account password. Your chat PIN is removed and every locked chat goes back to your list.</p>
           <input type="password" autoComplete="current-password" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} aria-label="Account password" placeholder="Account password" className="h-10 w-full rounded-xl border border-slate-200 px-3 text-[0.9375rem] focus:border-blue-500 focus:outline-none" />
           <button type="submit" disabled={busy || !pw} className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-rose-600 text-[0.875rem] font-semibold text-white hover:bg-rose-700 disabled:opacity-50">{busy && <Loader2 className="h-4 w-4 animate-spin" />}Remove PIN and unlock all</button>
           <button type="button" onClick={() => setForgot(false)} className="text-[0.8125rem] font-semibold text-slate-600 hover:underline">Back</button>

@@ -45,7 +45,7 @@ export async function openFloat(kind, { width = 380, height = 300 } = {}) {
   try {
     const win = await window.documentPictureInPicture.requestWindow({ width, height });
     copyStyles(win);
-    win.document.title = kind === 'meet' ? 'Allatone meeting' : 'Allatone call';
+    win.document.title = kind === 'meet' ? 'Sellspark meeting' : 'Sellspark call';
     current = { kind, win };
     win.addEventListener('pagehide', () => { if (current?.win === win) { current = null; emit(); } });
     emit();

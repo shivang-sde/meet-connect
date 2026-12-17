@@ -1,9 +1,9 @@
 // ─────────────────────────────────────────────────────────────
-// src/native/audioRoute.js  —  where a call's sound goes (Allatone for Android)
+// src/native/audioRoute.js  —  where a call's sound goes (Sellspark for Android)
 // ─────────────────────────────────────────────────────────────
 // Phone (earpiece) · Speaker · Bluetooth headset · headphones — like the
 // phone's own call screen. Android decides this, not the page, so it needs
-// the app's AllatoneCall plugin (1.2.3+); the website returns nothing and the
+// the app's SellsparkCall plugin (1.2.3+); the website returns nothing and the
 // call screen shows no button.
 //   useAudioRoute(active)   → null | { devices, current, pick(device), speakerOn }
 //                             (re-read when a headset comes / goes)
@@ -12,8 +12,8 @@
 import { useEffect, useState } from 'react';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 
-const AllatoneCall = registerPlugin('AllatoneCall');
-const ok = () => { try { return Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('AllatoneCall'); } catch { return false; } };
+const SellsparkCall = registerPlugin('SellsparkCall');
+const ok = () => { try { return Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('SellsparkCall'); } catch { return false; } };
 export const hasAudioRoute = ok;
 
 export function useAudioRoute(active) {
@@ -21,11 +21,11 @@ export function useAudioRoute(active) {
   useEffect(() => {
     if (!active || !ok()) { setSt(null); return undefined; }
     let live = true;
-    const read = () => AllatoneCall.audioDevices().then((r) => { if (live) setSt(r); }).catch(() => {});
+    const read = () => SellsparkCall.audioDevices().then((r) => { if (live) setSt(r); }).catch(() => {});
     read();
     const again = setTimeout(read, 1500);   // after the app switched to call mode
     let off = null;
-    AllatoneCall.addListener('audioDevices', (r) => { if (live) setSt(r); }).then((h) => { off = h; if (!live) h.remove(); }).catch(() => {});
+    SellsparkCall.addListener('audioDevices', (r) => { if (live) setSt(r); }).then((h) => { off = h; if (!live) h.remove(); }).catch(() => {});
     return () => { live = false; clearTimeout(again); off?.remove?.(); };
   }, [active]);
   if (!st) return null;
@@ -37,6 +37,6 @@ export function useAudioRoute(active) {
     current,
     isCurrent,
     speakerOn: current?.type === 'speaker',
-    pick: (d) => AllatoneCall.setAudioDevice({ id: d.id }).then(setSt).catch(() => {}),
+    pick: (d) => SellsparkCall.setAudioDevice({ id: d.id }).then(setSt).catch(() => {}),
   };
 }

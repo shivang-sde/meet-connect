@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────
-// sw.js  —  service worker for the installable Allatone Connect app
+// sw.js  —  service worker for the installable Sellspark Connect app
 // ─────────────────────────────────────────────────────────────
 //   /assets/*   built files (hashed names, never change) — from the cache
 //               first, so the app opens fast

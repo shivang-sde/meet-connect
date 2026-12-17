@@ -4,7 +4,7 @@
 // In the room (pass = the LiveKit pass, so outside guests can chat too):
 // messages + files (25 MB) are saved with the meeting; new ones arrive as
 // LiveKit data on topic 'allatone-chat'. After the meeting (no pass) the
-// invited Allatone team reads it on the meeting page — read-only.
+// invited Sellspark team reads it on the meeting page — read-only.
 // New messages also come from a re-check every 15 s and whenever the panel
 // opens (a data message can be missed while someone reconnects).
 //   <MeetingChat code pass? room? open? onNew? dark? readOnly? onClose? />

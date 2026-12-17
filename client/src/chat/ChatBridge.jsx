@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────
-// src/chat/ChatBridge.jsx  —  keeps Allatone Connect connected everywhere
+// src/chat/ChatBridge.jsx  —  keeps Sellspark Connect connected everywhere
 // ─────────────────────────────────────────────────────────────
 // Mounted once (App). Signed in → open the live connection; signed out →
 // close it. A new message while you're on another page → a small pop-up
@@ -40,7 +40,7 @@ export default function ChatBridge() {
   const { user } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
-  // Allatone for Android: its Back button: close a pop-up / chat, go back, Home — leave the app only from Home
+  // Sellspark for Android: its Back button: close a pop-up / chat, go back, Home — leave the app only from Home
   useEffect(() => installNativeBack(navigate), [navigate]);
   // …and links from its notifications / ringing screen open in the page (no reload)
   useEffect(() => installNativeOpen(navigate), [navigate]);

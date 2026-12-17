@@ -1,9 +1,9 @@
 // ─────────────────────────────────────────────────────────────
-// src/chat/ChatApp.jsx  —  Allatone Connect on its own (/chatapp)
+// src/chat/ChatApp.jsx  —  Sellspark Connect on its own (/chatapp)
 // ─────────────────────────────────────────────────────────────
-// The chat without the HRMS menus — for the installed "Allatone Connect"
+// The chat without the HRMS menus — for the installed "Sellspark Connect"
 // app (its own icon, chat.webmanifest). Signed in with your normal
-// Allatone account (staff, clients and vendors alike).
+// Sellspark account (staff, clients and vendors alike).
 //   left rail   Chat · Meetings · Calls · Contacts · Files · Channels,
 //               Open HRMS, Install app, storage used
 //   top bar     search chats and messages, notifications, you
@@ -23,7 +23,7 @@ import { Avatar } from './chatShared';
 import { onChat, useConnectCounts } from './chatSocket';
 import { HRMS_URL } from '../utils/connectMode';
 
-// Allatone Connect for Windows — offered in a browser on Windows. The installer and its
+// Sellspark Connect for Windows — offered in a browser on Windows. The installer and its
 // update feed (latest.yml) are published on this site (/downloads/); VITE_CONNECT_SETUP_URL overrides.
 const CONNECT_SETUP = import.meta.env.VITE_CONNECT_SETUP_URL || '/downloads/Allatone-Connect-Setup.exe';
 const onWindows = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent);
@@ -50,7 +50,7 @@ export default function ChatApp() {
   const [online, setOnline] = useState(true);
   const [askNotify, setAskNotify] = useState('Notification' in window && Notification.permission === 'default');
   useEffect(() => {
-    document.title = unread ? `(${unread}) Allatone Connect` : 'Allatone Connect';
+    document.title = unread ? `(${unread}) Sellspark Connect` : 'Sellspark Connect';
   }, [unread]);
   useEffect(() => { applyAppIdentity(); }, []);
   useEffect(() => onChat('connected', (ok) => setOnline(!!ok)), []);
@@ -67,7 +67,7 @@ export default function ChatApp() {
   return (
     <div className="flex h-[100dvh] flex-col bg-gradient-to-br from-slate-100 via-blue-50/60 to-indigo-100/60 md:flex-row md:gap-3 md:p-3">
       {/* ── left rail ── */}
-      <nav aria-label="Allatone Connect" className="hidden w-56 shrink-0 flex-col rounded-2xl bg-gradient-to-b from-[#1e40af] via-[#1e3a8a] to-[#172554] p-3 text-white shadow-xl md:flex">
+      <nav aria-label="Sellspark Connect" className="hidden w-56 shrink-0 flex-col rounded-2xl bg-gradient-to-b from-[#1e40af] via-[#1e3a8a] to-[#172554] p-3 text-white shadow-xl md:flex">
         <div className="mb-5 flex items-center gap-2.5 px-2 pt-2">
           <span className="rounded-xl bg-white p-1"><BrandMark size={30} /></span>
           <span className="leading-tight"><BrandWordmark size={19} /><span className="mt-0.5 block text-[0.8125rem] font-bold tracking-wide text-white">Connect</span></span>
@@ -86,7 +86,7 @@ export default function ChatApp() {
         </ul>
         <div className="mt-4 space-y-1 border-t border-white/10 pt-4">
           <a href={`${HRMS_URL}${home === '/' ? '/home' : home}`} target="_blank" rel="noopener" className="flex items-center gap-3 rounded-xl px-3 py-2 text-[0.875rem] font-semibold text-white/80 hover:bg-white/10 hover:text-white"><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/10"><LayoutGrid className="h-[1.125rem] w-[1.125rem]" /></span>Open HRMS</a>
-          {onWindows && !window.allatoneDesktop && <a href={CONNECT_SETUP} download title="Allatone Connect for Windows: its own app with tray, notifications and call pop-ups" className="flex items-center gap-3 rounded-xl px-3 py-2 text-[0.875rem] font-semibold text-white/80 hover:bg-white/10 hover:text-white"><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/10"><Download className="h-[1.125rem] w-[1.125rem]" /></span>Windows app</a>}
+          {onWindows && !window.allatoneDesktop && <a href={CONNECT_SETUP} download title="Sellspark Connect for Windows: its own app with tray, notifications and call pop-ups" className="flex items-center gap-3 rounded-xl px-3 py-2 text-[0.875rem] font-semibold text-white/80 hover:bg-white/10 hover:text-white"><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/10"><Download className="h-[1.125rem] w-[1.125rem]" /></span>Windows app</a>}
           {canInstall && <button type="button" onClick={install} className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-[0.875rem] font-semibold text-white/80 hover:bg-white/10 hover:text-white"><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/10"><Download className="h-[1.125rem] w-[1.125rem]" /></span>Install app</button>}
         </div>
         <span className="flex-1" />
@@ -127,7 +127,7 @@ export default function ChatApp() {
         <main className="min-h-0 flex-1 p-2 md:p-0"><ChatPage standalone search={q} onSearch={setQ} /></main>
 
         {/* ── phone: tabs at the bottom ── */}
-        <nav aria-label="Allatone Connect" className="flex shrink-0 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
+        <nav aria-label="Sellspark Connect" className="flex shrink-0 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
           {NAV.map(([k, l, Icon]) => (
             <button key={k} type="button" onClick={() => go(k)} aria-current={k === tab ? 'page' : undefined} className={`relative flex flex-1 flex-col items-center gap-0.5 py-2 text-[0.6875rem] font-semibold ${k === tab ? 'text-blue-700' : 'text-slate-500'}`}>
               <Icon className="h-5 w-5" />{l}

@@ -1,7 +1,7 @@
 // ─────────────────────────────────────────────────────────────
-// src/meet/MeetingNotes.jsx  —  shared notes of a Allatone Connect meeting
+// src/meet/MeetingNotes.jsx  —  shared notes of a Sellspark Connect meeting
 // ─────────────────────────────────────────────────────────────
-// The Allatone team in a meeting writes one set of notes together —
+// The Sellspark team in a meeting writes one set of notes together —
 // during the meeting (side panel in the room) and after it (meeting
 // details). Outside guests, clients and candidates never see them (the
 // server refuses; this renders nothing then).
@@ -118,7 +118,7 @@ export default function MeetingNotes({ code, title = 'Meeting', dark = false, on
         placeholder={'Agenda, decisions, action items…\n\n• Decision: …\n• Action: … (owner, date)'}
         className={`min-h-[12rem] flex-1 resize-none p-4 text-[0.9375rem] leading-relaxed focus:outline-none focus:ring-4 ${c.area}`} />
       <p className={`border-t px-4 py-2 text-[0.6875rem] ${c.line} ${c.sub}`}>
-        Shared with the Allatone team in this meeting — guests and clients can’t see it.{meta.updatedBy ? ` Last change: ${meta.updatedBy}, ${when(meta.updatedAt)}.` : ''}
+        Shared with the Sellspark team in this meeting — guests and clients can’t see it.{meta.updatedBy ? ` Last change: ${meta.updatedBy}, ${when(meta.updatedAt)}.` : ''}
       </p>
     </section>
   );

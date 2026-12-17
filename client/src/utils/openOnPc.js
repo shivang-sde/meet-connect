@@ -1,8 +1,8 @@
 // ─────────────────────────────────────────────────────────────
-// src/utils/openOnPc.js  —  "Open on this PC" (Allatone for Windows 1.9+)
+// src/utils/openOnPc.js  —  "Open on this PC" (Sellspark for Windows 1.9+)
 // ─────────────────────────────────────────────────────────────
 // The app downloads an HRMS file (chat attachment, Drive) with the person's own
-// sign-in into Downloads\Allatone and opens it with its Windows program (Word,
+// sign-in into Downloads\Sellspark and opens it with its Windows program (Word,
 // Excel, a PDF reader…). Programs / scripts are only shown in their folder.
 // In a web browser (or an older app) canOpenOnPc() is false — the page keeps
 // its normal View / Download.
@@ -22,7 +22,7 @@ export async function openOnPc(url, name) {
   try {
     const r = await f.open(new URL(url, window.location.origin).href, name);
     if (r?.ok && !r.shown) toast.success(`${name || 'File'} opened`, { id });
-    else if (r?.shown) toast(`${name || 'File'} is in Downloads\\Allatone${r.error ? '' : ' — programs and scripts aren’t opened automatically'}`, { id, icon: '📁' });
+    else if (r?.shown) toast(`${name || 'File'} is in Downloads\\Sellspark${r.error ? '' : ' — programs and scripts aren’t opened automatically'}`, { id, icon: '📁' });
     else toast.error(r?.error === 'cancelled' ? 'Cancelled' : `Could not open it${r?.error ? ` (${r.error})` : ''}`, { id });
     return !!r?.ok;
   } catch (e) {

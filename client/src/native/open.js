@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────
-// src/native/open.js  —  open a link from Allatone for Android without reloading
+// src/native/open.js  —  open a link from Sellspark for Android without reloading
 // ─────────────────────────────────────────────────────────────
 // A tapped notification / Answer on the ringing screen gives the app a link
 // (…/chat?c=…&answer=<call id>). While the page is already running, the app

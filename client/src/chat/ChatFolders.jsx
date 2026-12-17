@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────
-// src/chat/ChatFolders.jsx  —  Allatone Connect: my chat folders
+// src/chat/ChatFolders.jsx  —  Sellspark Connect: my chat folders
 // ─────────────────────────────────────────────────────────────
 // Private folders (name + colour) that group some of my chats in the chat list:
 //   FolderRow       the folder line (open / close, ⋯ rename · colour · delete)

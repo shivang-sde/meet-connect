@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────
-// src/meet/MeetPage.jsx  —  Allatone Connect meeting room (/meet/<code>)
+// src/meet/MeetPage.jsx  —  Sellspark Connect meeting room (/meet/<code>)
 // ─────────────────────────────────────────────────────────────
 // Open to everyone with the link:
 //   invited / host / chat members (signed in)   → straight in
@@ -8,10 +8,10 @@
 //                                                 until a host lets them in
 // Before joining: camera / mic preview, devices, name. In the room:
 // LiveKit's conference view (grid, speaker, screen share, chat) with a
-// Allatone Connect bar on top — meeting name, timer, copy link, and for hosts:
+// Sellspark Connect bar on top — meeting name, timer, copy link, and for hosts:
 // waiting room (let in / turn away), people (mute / remove), record, end
 // for all. While a recording runs everyone sees a red "Recording" badge.
-// Notes: the Allatone team writes shared meeting notes in a side panel
+// Notes: the Sellspark team writes shared meeting notes in a side panel
 // (guests, clients and candidates don't get the button or the notes).
 // Raise hand (everyone; hosts can lower others' hands) and a strip under
 // the bar saying who is presenting and whose hands are up; your own shared
@@ -79,8 +79,8 @@ export default function MeetPage() {
   useEffect(() => { if (session.ended?.code === code && phase === 'room') setPhase('left'); }, [session.ended]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    document.title = 'Allatone Connect meeting';
-    meetApi.info(code, guestToken).then((r) => { setInfo(r.data.data); document.title = `${r.data.data.title} · Allatone Connect`; }).catch((e) => setProblem(err(e, 'Meeting not found — check the link')));
+    document.title = 'Sellspark Connect meeting';
+    meetApi.info(code, guestToken).then((r) => { setInfo(r.data.data); document.title = `${r.data.data.title} · Sellspark Connect`; }).catch((e) => setProblem(err(e, 'Meeting not found — check the link')));
   }, [code, guestToken]);
 
   // waiting room: ask every 2 s
@@ -117,16 +117,16 @@ export default function MeetPage() {
     } catch (e) { toast.error(err(e, 'Could not join')); } finally { setBusy(false); }
   }
 
-  if (problem && phase !== 'room') return <Center><p className="text-[1.25rem] font-bold">{problem}</p><a href="/chatapp" className="text-emerald-300 hover:underline">Go to Allatone Connect</a></Center>;
+  if (problem && phase !== 'room') return <Center><p className="text-[1.25rem] font-bold">{problem}</p><a href="/chatapp" className="text-emerald-300 hover:underline">Go to Sellspark Connect</a></Center>;
   if (!info) return <Center><Loader2 className="h-8 w-8 animate-spin text-emerald-400" /></Center>;
   if (!info.configured) return <Center><p className="text-[1.25rem] font-bold">Meetings aren’t set up yet</p><p className="text-white/70">Ask your administrator to connect the meeting server.</p></Center>;
 
   // the meeting runs in a small / own window — this page has no app menu, so offer the way back (the meeting carries on)
-  const backToApp = <button type="button" onClick={() => navigate('/chatapp')} className="mt-1 inline-flex items-center gap-2 rounded-xl px-4 py-2 text-[0.9375rem] font-semibold text-emerald-300 hover:bg-white/10"><ArrowLeft className="h-4 w-4" />Back to Allatone Connect</button>;
+  const backToApp = <button type="button" onClick={() => navigate('/chatapp')} className="mt-1 inline-flex items-center gap-2 rounded-xl px-4 py-2 text-[0.9375rem] font-semibold text-emerald-300 hover:bg-white/10"><ArrowLeft className="h-4 w-4" />Back to Sellspark Connect</button>;
   if (here && session.minimized) return <Center><Minimize2 className="h-12 w-12 text-emerald-400" /><p className="text-[1.5rem] font-bold">{info.title} is running in a small window</p><button type="button" onClick={() => setMeetMinimized(false)} className="rounded-xl bg-emerald-600 px-5 py-2.5 font-semibold hover:bg-emerald-700">Back to the meeting</button>{backToApp}</Center>;
-  if (here && desk()?.meeting?.open) return <Center><Maximize2 className="h-12 w-12 text-emerald-400" /><p className="text-[1.5rem] font-bold">{info.title} is open in its own window</p><p className="text-white/70">Keep using Allatone Connect here — the meeting carries on.</p><div className="flex gap-3"><button type="button" onClick={() => desk().meeting.focus()} className="rounded-xl bg-emerald-600 px-5 py-2.5 font-semibold hover:bg-emerald-700">Show the meeting</button><button type="button" onClick={() => desk().meeting.leave()} className="rounded-xl border border-white/20 px-5 py-2.5 font-semibold hover:bg-white/10">Leave</button></div>{backToApp}</Center>;
+  if (here && desk()?.meeting?.open) return <Center><Maximize2 className="h-12 w-12 text-emerald-400" /><p className="text-[1.5rem] font-bold">{info.title} is open in its own window</p><p className="text-white/70">Keep using Sellspark Connect here — the meeting carries on.</p><div className="flex gap-3"><button type="button" onClick={() => desk().meeting.focus()} className="rounded-xl bg-emerald-600 px-5 py-2.5 font-semibold hover:bg-emerald-700">Show the meeting</button><button type="button" onClick={() => desk().meeting.leave()} className="rounded-xl border border-white/20 px-5 py-2.5 font-semibold hover:bg-white/10">Leave</button></div>{backToApp}</Center>;
   if ((phase === 'room' && conn) || here) return <div className="h-[100dvh] bg-[#111]" />;   // MeetingLayer shows the room on top
-  if (phase === 'left') return <Center><DoorOpen className="h-12 w-12 text-emerald-400" /><p className="text-[1.5rem] font-bold">You left the meeting</p><div className="flex gap-3"><button type="button" onClick={() => setPhase('prejoin')} className="rounded-xl bg-emerald-600 px-5 py-2.5 font-semibold hover:bg-emerald-700">Rejoin</button>{info.me && <a href="/chatapp?tab=meetings" className="rounded-xl border border-white/20 px-5 py-2.5 font-semibold hover:bg-white/10">Back to Allatone Connect</a>}</div></Center>;
+  if (phase === 'left') return <Center><DoorOpen className="h-12 w-12 text-emerald-400" /><p className="text-[1.5rem] font-bold">You left the meeting</p><div className="flex gap-3"><button type="button" onClick={() => setPhase('prejoin')} className="rounded-xl bg-emerald-600 px-5 py-2.5 font-semibold hover:bg-emerald-700">Rejoin</button>{info.me && <a href="/chatapp?tab=meetings" className="rounded-xl border border-white/20 px-5 py-2.5 font-semibold hover:bg-white/10">Back to Sellspark Connect</a>}</div></Center>;
   if (phase === 'code') return <CodeStep code={code} req={codeReq} name={choices?.username} email={email} onIn={(d) => { setConn(d); setPhase('room'); }} onBack={() => setPhase('prejoin')} onResent={setCodeReq} />;
   if (phase === 'denied') return <Center><X className="h-12 w-12 text-rose-400" /><p className="text-[1.5rem] font-bold">The host didn’t let you in</p><p className="text-white/70">If you think this is a mistake, contact the person who invited you.</p></Center>;
   if (phase === 'knocking') return <Center><span className="relative flex h-20 w-20 items-center justify-center"><span className="absolute inset-0 animate-ping rounded-full bg-emerald-400/30" /><Clock className="h-10 w-10 text-emerald-300" /></span><p className="text-[1.5rem] font-bold">Waiting for the host to let you in…</p><p className="text-white/70">{info.title} · hosted by {info.hostName}</p><button type="button" onClick={() => setPhase('prejoin')} className="rounded-xl border border-white/20 px-5 py-2 text-[0.875rem] font-semibold hover:bg-white/10">Cancel</button></Center>;
@@ -257,9 +257,9 @@ export function MeetingLayer() {
     if (d.code === active?.code) toast(d.role === 'cohost' ? 'You’re now a co-host — you have the host’s controls' : 'You’re no longer a co-host', { icon: d.role === 'cohost' ? '👑' : 'ℹ️' });
   }), [active?.code]);
   const media = useRef({});
-  // Allatone for Android: "call in progress" notification while in a meeting; its Hang up leaves
+  // Sellspark for Android: "call in progress" notification while in a meeting; its Hang up leaves
   useEffect(() => {
-    setOngoing('meet', active ? { title: active.info?.title || 'Allatone meeting', video: true, since: Date.now() } : null);   // the timer from joining
+    setOngoing('meet', active ? { title: active.info?.title || 'Sellspark meeting', video: true, since: Date.now() } : null);   // the timer from joining
     onNativeHangUp('meet', () => meetingEnded());   // whichever connection is current
   }, [active?.code]);   // eslint-disable-line react-hooks/exhaustive-deps
   // waiting for the network to rejoin: back online → join again
@@ -275,7 +275,7 @@ export function MeetingLayer() {
   const chatPath = !user ? null : '/chatapp';   // Connect is the whole app
   async function minimize() {
     await fs.exit();
-    if (desk()?.session) {   // desktop app: float outside Allatone, and the main window goes back to the app
+    if (desk()?.session) {   // desktop app: float outside Sellspark, and the main window goes back to the app
       desk().session.mini(true);
       if (location.pathname.startsWith('/meet/')) navigate(chatPath);
       return;

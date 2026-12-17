@@ -1,7 +1,7 @@
 // ─────────────────────────────────────────────────────────────
-// src/pages/Login.jsx  —  Sign in to Allatone Connect (every role: staff, interns, clients)
+// src/pages/Login.jsx  —  Sign in to Sellspark Connect (every role: staff, interns, clients)
 // ─────────────────────────────────────────────────────────────
-// The shared Allatone sign-in screen (components/login/LoginShell) with
+// The shared Sellspark sign-in screen (components/login/LoginShell) with
 // the form: email, password (show / hide), Remember me, Forgot
 // password and the two-step code. Everyone gets the same screen — it
 // does not take the last user's theme, 3D look or dark mode.
@@ -97,7 +97,7 @@ export default function Login() {
 
   if (noWorkspace) {
     return (
-      <LoginShell product="Allatone Connect" title="No workspace yet" subtitle="Your account is not a member of any workspace">
+      <LoginShell product="Sellspark Connect" title="No workspace yet" subtitle="Your account is not a member of any workspace">
         {({ c }) => (
           <div className="mt-7 space-y-4">
             <p className={`text-[0.9375rem] ${c.sub}`}>
@@ -113,7 +113,7 @@ export default function Login() {
 
   if (picking) {
     return (
-      <LoginShell product="Allatone Connect" title="Choose a workspace" subtitle="Your account belongs to more than one">
+      <LoginShell product="Sellspark Connect" title="Choose a workspace" subtitle="Your account belongs to more than one">
         {({ c }) => (
           <div className="mt-7 space-y-3">
             {picking.map((w) => (
@@ -135,8 +135,8 @@ export default function Login() {
 
   return (
     <>
-      <LoginShell product="Allatone Connect" title={mfa ? 'Two-step verification' : 'Welcome back'}
-        subtitle={mfa ? (backup ? 'Enter one of your backup codes' : 'Enter the 6-digit code from your authenticator app') : 'Sign in to Allatone Connect'}>
+      <LoginShell product="Sellspark Connect" title={mfa ? 'Two-step verification' : 'Welcome back'}
+        subtitle={mfa ? (backup ? 'Enter one of your backup codes' : 'Enter the 6-digit code from your authenticator app') : 'Sign in to Sellspark Connect'}>
         {({ c, input }) => (mfa ? (
           <form onSubmit={submitCode} noValidate className="mt-7 space-y-5">
             <div>

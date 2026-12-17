@@ -242,7 +242,7 @@ function attach(io, socket) {
       const ids = [...new Set((Array.isArray(msg?.userIds) ? msg.userIds : []).map(String))].filter((x) => x !== me);
       if (!ids.length) return ok(ack, { error: 'Pick someone' });
       const stale = joined(c).filter((x) => !groupReady(x.socket));
-      if (stale.length) return ok(ack, { error: `${stale.map((x) => (x.id === me ? 'Your' : `${x.name.split(' ')[0]}’s`)).join(', ')} Allatone is an older version — close and reopen the app (or refresh the page) to add people to a call` });
+      if (stale.length) return ok(ack, { error: `${stale.map((x) => (x.id === me ? 'Your' : `${x.name.split(' ')[0]}’s`)).join(', ')} Sellspark is an older version — close and reopen the app (or refresh the page) to add people to a call` });
       const [rows] = await pool.query("SELECT id, CONCAT(first_name, ' ', last_name) AS name, role, is_active FROM users WHERE id IN (?)", [ids]);
       const rt = require('./chatRealtime');
       const inviter = { id: me, name: c.members.get(me).name };
@@ -271,7 +271,7 @@ function attach(io, socket) {
     const m = c?.members.get(me);
     if (!c || !m) return ok(ack, { error: 'This call has ended' });
     if (m.state !== 'ringing') return ok(ack, { error: 'Answered on another device' });
-    if (isGroup(c) && !groupReady(socket.id)) return ok(ack, { error: 'Allatone has been updated — close and reopen the app (or refresh the page), then answer again' });
+    if (isGroup(c) && !groupReady(socket.id)) return ok(ack, { error: 'Sellspark has been updated — close and reopen the app (or refresh the page), then answer again' });
     const others = joined(c).map((x) => ({ id: x.id, name: x.name }));
     m.state = 'joined'; m.socket = socket.id; m.joinedAt = Date.now(); m.endedAt = null; joinSeg(m);
     clearTimeout(m.timer);

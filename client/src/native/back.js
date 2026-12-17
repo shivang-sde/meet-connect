@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────
-// src/native/back.js  —  the phone's Back button in Allatone for Android
+// src/native/back.js  —  the phone's Back button in Sellspark for Android
 // ─────────────────────────────────────────────────────────────
 // The app's MainActivity asks window.allatoneBack() first; true = the page
 // handled it, false = leave the app (it goes to the background). In order:

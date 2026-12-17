@@ -1,7 +1,7 @@
 {
   "id": "/chatapp",
-  "name": "Allatone Connect",
-  "short_name": "Allatone Connect",
+  "name": "Sellspark Connect",
+  "short_name": "Sellspark Connect",
   "description": "Chat, calls and meetings with your team, clients and vendors: groups, channels, files and voice notes.",
   "start_url": "/chatapp?source=pwa",
   "scope": "/",

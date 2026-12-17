@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────
-// src/meet/helper.js  —  talks to the Allatone Helper on this PC
+// src/meet/helper.js  —  talks to the Sellspark Helper on this PC
 // ─────────────────────────────────────────────────────────────
 // The Windows helper (allatone-desktop-helper) listens on ws://127.0.0.1:47310
 // and only accepts the HRMS site. The presenter's page:
@@ -7,7 +7,7 @@
 //   helperRequest(m, [...]) → send and wait for one of the replies
 //   helperSend(m)           → input from the controller (m, d, u, w, k, rel)
 //   onHelper(fn)            → 'stopped' (Stop / Ctrl+Alt+Q on the PC), 'closed'
-// In the Allatone desktop app the same calls go to the app itself
+// In the Sellspark desktop app the same calls go to the app itself
 // (window.allatoneDesktop.control) — no separate helper needed.
 // Control session store (who controls whom) — useControlSession().
 // ─────────────────────────────────────────────────────────────
@@ -15,10 +15,10 @@
 import { useSyncExternalStore } from 'react';
 import { HRMS_URL } from '../utils/connectMode';
 
-// the installers are published with Allatone HRMS
-export const HELPER_DOWNLOAD = `${HRMS_URL}/downloads/AllatoneHelperSetup.exe`;
-// Allatone for Windows — one install: the app, and take control (also for HRMS in a browser while it runs)
-export const DESKTOP_DOWNLOAD = `${HRMS_URL}/downloads/desktop/Allatone-Setup.exe`;
+// the installers are published with Sellspark HRMS
+export const HELPER_DOWNLOAD = `${HRMS_URL}/downloads/SellsparkHelperSetup.exe`;
+// Sellspark for Windows — one install: the app, and take control (also for HRMS in a browser while it runs)
+export const DESKTOP_DOWNLOAD = `${HRMS_URL}/downloads/desktop/Sellspark-Setup.exe`;
 const URL = 'ws://127.0.0.1:47310/';
 let ws = null;
 let hello = null;

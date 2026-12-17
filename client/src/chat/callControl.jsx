@@ -2,10 +2,10 @@
 // src/chat/callControl.jsx  —  take control in a call (like meetings, meet/roomControl.jsx)
 // ─────────────────────────────────────────────────────────────
 // The other person shares their ENTIRE screen → "Request control". They see the
-// ask in the call and (Allatone for Windows) as a card on top of every program.
+// ask in the call and (Sellspark for Windows) as a card on top of every program.
 // Allow → their call goes to the small window, my view becomes their screen:
 // mouse / keys travel through the call (sendCallData) to their page, which hands
-// them to Allatone for Windows (meet/helper.js). Stop: either side, or Stop /
+// them to Sellspark for Windows (meet/helper.js). Stop: either side, or Stop /
 // Ctrl+Alt+Q on their PC; it also ends when their sharing or the call ends.
 //   useCallControl(c)        mounted once by CallLayer (both roles)
 //   requestControl(c)        the button
@@ -49,8 +49,8 @@ export function useCallControl(c, myName) {
         const st = myScreen();
         const helper = await connectHelper();
         if (!helper) {
-          const pick = await choose(`${m.name} asks to control your screen`, [['get', 'Get Allatone for Windows'], ['no', 'No']],
-            'Take control needs Allatone for Windows on this PC — one install; it then also works in the browser while the app runs.');
+          const pick = await choose(`${m.name} asks to control your screen`, [['get', 'Get Sellspark for Windows'], ['no', 'No']],
+            'Take control needs Sellspark for Windows on this PC — one install; it then also works in the browser while the app runs.');
           if (pick === 'get') { window.open(DESKTOP_DOWNLOAD, '_blank', 'noopener'); toast('Install Allatone-Setup.exe and open it — then they can ask again', { icon: '⬇️', duration: 10000 }); }
           reply(from, { t: 'control-no', why: pick === 'get' ? 'helper' : undefined });
           return;
@@ -65,7 +65,7 @@ export function useCallControl(c, myName) {
         if (pick !== 'yes') { reply(from, { t: 'control-no' }); return; }
         const r = await helperRequest({ t: 'arm', by: m.name, w: st.width || 0, h: st.height || 0 }, ['armed', 'busy']);
         if (r?.t !== 'armed') {
-          toast(r?.t === 'busy' ? `${r.by || 'Someone'} is already in control of this PC` : 'Allatone for Windows didn’t answer — is it running?', { icon: '⚠️' });
+          toast(r?.t === 'busy' ? `${r.by || 'Someone'} is already in control of this PC` : 'Sellspark for Windows didn’t answer — is it running?', { icon: '⚠️' });
           reply(from, { t: 'control-no' });
           return;
         }
@@ -78,7 +78,7 @@ export function useCallControl(c, myName) {
       if (m.t === 'control-no') {
         toast.dismiss('call-ctrl-asked');
         toast(m.why === 'screen' ? `${m.name} needs to share their entire screen first — then ask again`
-          : m.why === 'helper' ? `${m.name} is installing Allatone for Windows — ask again in a minute`
+          : m.why === 'helper' ? `${m.name} is installing Sellspark for Windows — ask again in a minute`
             : m.why === 'busy' ? `${m.by || 'Someone else'} is already controlling ${m.name}’s screen`
               : `${m.name} didn’t allow control`, { icon: m.why ? 'ℹ️' : '🙅', duration: 7000 });
         return;

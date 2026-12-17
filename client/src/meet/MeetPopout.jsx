@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────
-// src/meet/MeetPopout.jsx  —  meetings in their own window (Allatone for Windows)
+// src/meet/MeetPopout.jsx  —  meetings in their own window (Sellspark for Windows)
 // ─────────────────────────────────────────────────────────────
 // The desktop app (1.4+) runs a meeting in a separate window, so HRMS stays
 // usable in the main window — maximise, full screen or minimise the meeting
@@ -60,12 +60,12 @@ export function MeetWindowPage() {
   useEffect(() => { if (user?.id) connectChat(user.id); }, [user?.id]);
   const [missing, setMissing] = useState(false);
   useEffect(() => {
-    document.title = 'Allatone Connect meeting';
+    document.title = 'Sellspark Connect meeting';
     if (!desk()?.meeting?.payload) { setMissing(true); return; }
-    desk().meeting.payload().then((p) => { if (p?.conn?.token) { openMeeting(p); document.title = `${p.info?.title || 'Meeting'} · Allatone Connect`; } else setMissing(true); }).catch(() => setMissing(true));
+    desk().meeting.payload().then((p) => { if (p?.conn?.token) { openMeeting(p); document.title = `${p.info?.title || 'Meeting'} · Sellspark Connect`; } else setMissing(true); }).catch(() => setMissing(true));
   }, []);
   // left the room → the app closes this window
   useEffect(() => { if (ended) desk()?.meeting?.ended(); }, [ended]);
-  if (missing) return <div className="flex h-[100dvh] items-center justify-center bg-[#111] p-6 text-center text-white/80">This window shows a meeting opened from Allatone. Join meetings from Allatone Connect.</div>;
+  if (missing) return <div className="flex h-[100dvh] items-center justify-center bg-[#111] p-6 text-center text-white/80">This window shows a meeting opened from Sellspark. Join meetings from Sellspark Connect.</div>;
   return <div className="flex h-[100dvh] items-center justify-center bg-[#111]">{!active && <Loader2 className="h-8 w-8 animate-spin text-emerald-400" />}</div>;
 }

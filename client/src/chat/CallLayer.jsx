@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────
-// src/chat/CallLayer.jsx  —  Allatone Connect call screens
+// src/chat/CallLayer.jsx  —  Sellspark Connect call screens
 // ─────────────────────────────────────────────────────────────
 // Mounted once (App), above every page, so a call keeps going while you
 // move around:
@@ -22,7 +22,7 @@
 //              join / leave times and time in the call (live)
 //   minimised  small card at the bottom right (sound keeps playing)
 // The logic is in chat/calls.js.
-// In the Allatone desktop app: an incoming call also rings as the app's own
+// In the Sellspark desktop app: an incoming call also rings as the app's own
 // card on top of everything (even minimised); Ctrl+Shift+M mutes from any app.
 // ─────────────────────────────────────────────────────────────
 
@@ -184,7 +184,7 @@ function CameraButton({ on }) {
   );
 }
 
-// Allatone for Android: where the sound goes — Phone / Speaker / Bluetooth / headphones.
+// Sellspark for Android: where the sound goes — Phone / Speaker / Bluetooth / headphones.
 // Only phone + speaker → one tap switches the speaker on / off; with a headset → a list.
 const AUDIO_ICON = { earpiece: Smartphone, speaker: Volume2, bluetooth: Bluetooth, wired: Headphones, usb: Headphones };
 function AudioButton({ active, small = false }) {
@@ -288,7 +288,7 @@ export default function CallLayer() {
     const off = d.call.onAction((a) => { if (a.id !== id) return; if (a.action === 'decline') decline(); else accept(a.action === 'video'); });
     return () => { off(); d.call.clear(id); };
   }, [c.phase, c.callId]); // eslint-disable-line react-hooks/exhaustive-deps
-  // desktop app: Minimise floats the call outside Allatone (the small card fills that window)
+  // desktop app: Minimise floats the call outside Sellspark (the small card fills that window)
   const [deskMini, setDeskMini] = useState(false);
   useEffect(() => {
     const d = desk();
@@ -419,7 +419,7 @@ export default function CallLayer() {
           <span className="relative"><span className="absolute inset-0 animate-ping rounded-full bg-emerald-400/40" /><Avatar person={c.peer} size="h-14 w-14" text="text-[1.125rem]" /></span>
           {c.invite
             ? <div className="min-w-0"><p className="truncate text-[1.125rem] font-bold">{c.peer?.name || 'Someone'}</p><p className="text-[0.875rem] text-white/70">is adding you to a {c.video ? 'video' : 'voice'} call</p><p className="truncate text-[0.8125rem] text-emerald-300">With {c.invite.with.map((w) => w.name).join(', ')}</p></div>
-            : <div className="min-w-0"><p className="truncate text-[1.125rem] font-bold">{name}</p><p className="text-[0.875rem] text-white/70">{c.video ? 'Video call' : 'Voice call'} · Allatone Connect</p></div>}
+            : <div className="min-w-0"><p className="truncate text-[1.125rem] font-bold">{name}</p><p className="text-[0.875rem] text-white/70">{c.video ? 'Video call' : 'Voice call'} · Sellspark Connect</p></div>}
         </div>
         <div className="flex items-center justify-around border-t border-white/10 px-5 py-4">
           <div className="flex flex-col items-center gap-1"><Btn danger label="Decline" onClick={decline}><PhoneOff className="h-6 w-6" /></Btn><span className="text-[0.75rem] text-white/70">Decline</span></div>

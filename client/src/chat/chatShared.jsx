@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────
-// src/chat/chatShared.jsx  —  small pieces for Allatone Connect
+// src/chat/chatShared.jsx  —  small pieces for Sellspark Connect
 // ─────────────────────────────────────────────────────────────
 
 import { Hash, Users } from 'lucide-react';

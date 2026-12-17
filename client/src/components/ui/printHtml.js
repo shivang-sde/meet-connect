@@ -3,14 +3,14 @@
 // ─────────────────────────────────────────────────────────────
 //   printHtml(html, { prepare, title })  → the print dialog (paper or "Save as PDF")
 // Browsers: the page goes into a hidden frame here, so nothing has to open a new tab.
-// Allatone for Windows (1.9.5+): Windows 11's print dialog can't preview for desktop
+// Sellspark for Windows (1.9.5+): Windows 11's print dialog can't preview for desktop
 // apps ("This app doesn't support print preview"), so the app makes a PDF and opens
 // it in a preview window with Print and Save. prepare(doc) runs on the page first
 // (e.g. fitting a payslip on one sheet). Scripts in the page are dropped.
 // ─────────────────────────────────────────────────────────────
 
 const desk = () => { try { return window.allatoneDesktop?.print || window.top?.allatoneDesktop?.print || null; } catch { return null; } };
-const titleOf = (html) => (/<title>([\s\S]*?)<\/title>/i.exec(String(html)) || [])[1]?.replace(/&amp;/g, '&').trim() || 'Allatone';
+const titleOf = (html) => (/<title>([\s\S]*?)<\/title>/i.exec(String(html)) || [])[1]?.replace(/&amp;/g, '&').trim() || 'Sellspark';
 
 // the page in a hidden frame, ready (pictures loaded, prepare() done)
 function frameFor(html, prepare) {
@@ -52,7 +52,7 @@ export async function printHtml(html, { prepare, title } = {}) {
   } catch { f.remove(); return false; }
 }
 
-// Allatone for Windows: window.print() on a page (invoices …) shows the preview too
+// Sellspark for Windows: window.print() on a page (invoices …) shows the preview too
 export function installDesktopPrint() {
   const d = desk();
   if (!d?.page || window.__allatonePrint) return;

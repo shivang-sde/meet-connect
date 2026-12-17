@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────
-// src/chat/ChatViews.jsx  —  Allatone Connect: the views beside the chats
+// src/chat/ChatViews.jsx  —  Sellspark Connect: the views beside the chats
 // ─────────────────────────────────────────────────────────────
 //   CallsView      my 1:1 call history — call back (voice / video)
 //   ContactsView   everyone I can message — chat, call, video
@@ -32,7 +32,7 @@ import { onChat } from './chatSocket';
 export const CARD = 'rounded-2xl border border-slate-200/80 bg-white shadow-card';
 
 // ═══════════════════════════════════════════════════════════
-// ACTIVITY — Allatone Connect's notifications: who is waiting to join my
+// ACTIVITY — Sellspark Connect's notifications: who is waiting to join my
 // meetings (let in / turn away), meeting ring-ins (Join while it's on),
 // missed calls (open the chat). Unread count for the tab badge.
 // ═══════════════════════════════════════════════════════════
@@ -170,7 +170,7 @@ export function FileCard({ f, onImage, sub, className = '' }) {
   const look = fileLook(f.name, f.type);
   const img = isImage(f.type);
   // pictures: the viewer here · PDF, video, text: in a floating window over the page ·
-  // anything else (Word / Excel / PowerPoint too — the Office viewer is in Allatone HRMS): download
+  // anything else (Word / Excel / PowerPoint too — the Office viewer is in Sellspark HRMS): download
   const [big, setBig] = useState(false);   // its own picture viewer when the page has none (Files across chats)
   const view = () => (img ? (onImage ? onImage(f) : setBig(true))
     : INLINE.test(f.type) ? openViewer({ title: f.name, src: chatApi.fileUrl(f.id) })
@@ -383,7 +383,7 @@ export function ContactsView({ staff, presence = {}, onOpenChat }) {
     try { const r = await chatApi.direct(p.id); onOpenChat(r.data.data.id); } catch (e) { toast.error(err(e, 'Could not open the chat')); }
   }
   return (
-    <ViewCard title="Contacts" sub={staff ? 'Colleagues, clients and vendors you can reach' : 'People you can message at Allatone'}>
+    <ViewCard title="Contacts" sub={staff ? 'Colleagues, clients and vendors you can reach' : 'People you can message at Sellspark'}>
       <div className="flex flex-wrap items-center gap-3 px-5">
         <label className="relative min-w-[14rem] flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />

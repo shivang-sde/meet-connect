@@ -24,8 +24,8 @@ router.post('/forgot-password/:step(request-otp|verify-otp|reset-password)', tri
     const r = await fetch(`${base}/api/auth/forgot-password/${req.params.step}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': req.ip || '' }, body: JSON.stringify(req.body || {}),
     });
-    res.status(r.status).json(await r.json().catch(() => ({ success: false, message: 'Couldn’t reach Allatone HRMS — try again in a minute' })));
-  } catch (e) { res.status(503).json({ success: false, message: 'Couldn’t reach Allatone HRMS — try again in a minute' }); }
+    res.status(r.status).json(await r.json().catch(() => ({ success: false, message: 'Couldn’t reach Sellspark HRMS — try again in a minute' })));
+  } catch (e) { res.status(503).json({ success: false, message: 'Couldn’t reach Sellspark HRMS — try again in a minute' }); }
 });
 
 module.exports = router;

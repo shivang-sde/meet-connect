@@ -1,8 +1,8 @@
 // ─────────────────────────────────────────────────────────────
-// src/api/endpoints.js  —  Allatone Connect API calls in one place
+// src/api/endpoints.js  —  Sellspark Connect API calls in one place
 // ─────────────────────────────────────────────────────────────
 // Only what Connect uses: sign-in, chat, meetings, presence, alert calls,
-// reminders. Same paths as in Allatone HRMS (the Connect server serves them).
+// reminders. Same paths as in Sellspark HRMS (the Connect server serves them).
 // ─────────────────────────────────────────────────────────────
 
 import api from './axios';
@@ -27,7 +27,7 @@ export const peopleApi = {
   photoUrl: (userId) => `${api.defaults.baseURL}/people/${userId}/photo`,
 };
 
-// ── Allatone Connect (live updates: src/chat/chatSocket.js) ──
+// ── Sellspark Connect (live updates: src/chat/chatSocket.js) ──
 export const chatApi = {
   conversations: () => api.get('/chat/conversations'),
   // my chat folders (private)
@@ -92,7 +92,7 @@ export const alertCallsApi = {
   snooze: (id, minutes) => api.post(`/alert-calls/${id}/snooze`, { minutes }),
 };
 
-// Reminders — ring like a call at the set time (Allatone Connect → Reminders)
+// Reminders — ring like a call at the set time (Sellspark Connect → Reminders)
 export const remindersApi = {
   list: () => api.get('/reminders'),
   create: (data) => api.post('/reminders', data),
@@ -100,7 +100,7 @@ export const remindersApi = {
   remove: (id) => api.delete(`/reminders/${id}`),
 };
 
-// ── Allatone Connect meetings (LiveKit) ──
+// ── Sellspark Connect meetings (LiveKit) ──
 export const meetApi = {
   list: () => api.get('/meet'),
   config: () => api.get('/meet/config'),

@@ -1,18 +1,18 @@
 // ─────────────────────────────────────────────────────────────
-// src/meet/ScheduleDialog.jsx  —  "Schedule a meeting" (Allatone Connect)
+// src/meet/ScheduleDialog.jsx  —  "Schedule a meeting" (Sellspark Connect)
 // ─────────────────────────────────────────────────────────────
 // Left, in four tabs:
 //   Meeting details  title, agenda, client / project, post in group, date, time,
 //                    length, time zone, type (video / audio · scheduled / start now), repeat
 //                    Post in group: the meeting's card (time + Join link) goes into that
-//                    Allatone Connect group, whose members can join; groups that have
+//                    Sellspark Connect group, whose members can join; groups that have
 //                    everyone invited are suggested. Opened from a chat: that chat.
 //   Participants     who is invited, co-hosts, outside guests
 //   Advanced         link (guests may ask to join, waiting room), project
 //   Settings         email invitations, reminder
 // Right: add people — search (or type an email for a guest), add a whole
 // project / chat group, people you talk to most, everyone added so far.
-// Opened from Allatone Connect, a chat, the right panel, a project or a ticket
+// Opened from Sellspark Connect, a chat, the right panel, a project or a ticket
 // (those pre-fill the people); `meeting` = change an existing one.
 // Times are entered in the chosen zone and stored as a moment.
 // ─────────────────────────────────────────────────────────────
@@ -118,7 +118,7 @@ export function ScheduleDialog({ meeting, reschedule = false, copyOf = null, aga
   const [guests, setGuests] = useState([]);
   const [projectId, setProjectId] = useState(base?.projectId || fixedProject || linkProject || defaultStart?.projectId || null);
   const [companyId, setCompanyId] = useState(base?.companyId || fixedCompany || defaultStart?.companyId || null);   // the client company (a project fills it in)
-  // (the client / project picker lives in Allatone HRMS: a project or company passed in is kept as is)
+  // (the client / project picker lives in Sellspark HRMS: a project or company passed in is kept as is)
   const [allowGuests, setAllowGuests] = useState(meeting ? meeting.allowGuests : true);
   const [waitingRoom, setWaitingRoom] = useState(meeting ? meeting.waitingRoom : true);
   const [sendInvites, setSendInvites] = useState(true);

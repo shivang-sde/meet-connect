@@ -14,7 +14,7 @@ const hrms = require('../services/hrms');
 
 const router = express.Router();
 router.use(authenticate);
-router.use((req, res, next) => (STAFF_ROLES.includes(req.user.role) ? next() : next(new AppError('Reminders are for the Allatone team', 403))));
+router.use((req, res, next) => (STAFF_ROLES.includes(req.user.role) ? next() : next(new AppError('Reminders are for the Sellspark team', 403))));
 const pass = (op, msg, status = 200) => async (req, res, next) => {
   try {
     const data = await hrms.call('/reminders', { body: { op, userId: req.user.userId, id: req.params.id, data: req.body || {} } });

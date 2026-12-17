@@ -1,8 +1,8 @@
 // ─────────────────────────────────────────────────────────────
-// src/components/brand/Brand.jsx  —  Allatone logo pieces
+// src/components/brand/Brand.jsx  —  Sellspark logo pieces
 // ─────────────────────────────────────────────────────────────
 // BrandMark     the "A." mark on a white tile (works on dark and light)
-// BrandWordmark "Allatone" in the logo's orange with the teal dot (sharp at any size)
+// BrandWordmark "Sellspark" in the logo's orange with the teal dot (sharp at any size)
 // BrandLogo     mark + wordmark side by side
 // logoUrl       the full logo image — for print pages
 // ─────────────────────────────────────────────────────────────
@@ -19,7 +19,7 @@ export function BrandMark({ size = 40, className = '' }) {
   return (
     <span className={`inline-flex shrink-0 items-center justify-center overflow-hidden shadow-sm ${className}`}
       style={{ background: '#ffffff', width: size, height: size, borderRadius: Math.round(size * 0.26), padding: Math.max(2, Math.round(size * 0.08)) }}>
-      <img src={markUrl} alt="Allatone" className="h-full w-full object-contain" draggable="false" />
+      <img src={markUrl} alt="Sellspark" className="h-full w-full object-contain" draggable="false" />
     </span>
   );
 }
@@ -29,7 +29,7 @@ export function BrandMark({ size = 40, className = '' }) {
 export function BrandWordmark({ dark = false, size = 20, className = '' }) {
   return (
     <span className={`font-extrabold leading-none tracking-tight ${className}`} style={{ fontSize: size, color: ORANGE }}>
-      Allatone<span style={{ color: TEAL }}>.</span>
+      Sellspark<span style={{ color: TEAL }}>.</span>
     </span>
   );
 }

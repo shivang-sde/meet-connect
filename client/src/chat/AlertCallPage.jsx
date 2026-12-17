@@ -98,7 +98,7 @@ export default function AlertCallPage() {
             ))}
           </ul>
         </section>
-        <Link to="/chatapp" className="block text-center text-[0.875rem] font-semibold text-blue-700 hover:underline">Back to Allatone Connect</Link>
+        <Link to="/chatapp" className="block text-center text-[0.875rem] font-semibold text-blue-700 hover:underline">Back to Sellspark Connect</Link>
       </div>
     </div>
   );

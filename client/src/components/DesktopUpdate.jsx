@@ -1,14 +1,14 @@
 // ─────────────────────────────────────────────────────────────
-// src/components/DesktopUpdate.jsx  —  updates of the Allatone desktop app
+// src/components/DesktopUpdate.jsx  —  updates of the Sellspark desktop app
 // ─────────────────────────────────────────────────────────────
-// Only inside the Windows app — Allatone Connect or Allatone (window.allatoneDesktop.update):
+// Only inside the Windows app — Sellspark Connect or Sellspark (window.allatoneDesktop.update):
 //   useDesktopUpdate()     the app's update state (checking · downloading % ·
 //                          ready · latest · error), live
-//   <DesktopUpdateBanner/> "Allatone 1.3.1 is ready — Restart & update" at
+//   <DesktopUpdateBanner/> "Sellspark 1.3.1 is ready — Restart & update" at
 //                          the bottom of every page; one click installs
 //                          silently and the app opens again on this page.
 //                          Later: hidden until the next version (it also
-//                          installs by itself when Allatone closes).
+//                          installs by itself when Sellspark closes).
 // ─────────────────────────────────────────────────────────────
 
 import { useEffect, useState } from 'react';
@@ -17,7 +17,7 @@ import { Download, Loader2, RefreshCw, X } from 'lucide-react';
 
 const api = () => (typeof window !== 'undefined' ? window.allatoneDesktop?.update : null);
 const LATER = 'allatone.updateLater';
-const APP = CONNECT_DESKTOP ? 'Allatone Connect' : 'Allatone';   // the desktop app this page runs in
+const APP = CONNECT_DESKTOP ? 'Sellspark Connect' : 'Sellspark';   // the desktop app this page runs in
 
 export function useDesktopUpdate() {
   const [u, setU] = useState(null);

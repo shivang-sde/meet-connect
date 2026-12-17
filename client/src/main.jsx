@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────
-// src/main.jsx  —  Allatone Connect entry point
+// src/main.jsx  —  Sellspark Connect entry point
 // ─────────────────────────────────────────────────────────────
 
 import './utils/istTime';   // first: every date / time on screen in India time (IST)
@@ -17,7 +17,7 @@ import './index.css';
 
 setupPwa();                 // installable app + offline page
 installNativeDownloads();   // inside the Android app: files made in the page go to Downloads
-installDesktopPrint();      // Allatone for Windows: print preview as a PDF
+installDesktopPrint();      // Sellspark for Windows: print preview as a PDF
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

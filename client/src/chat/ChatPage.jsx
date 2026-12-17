@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────
-// src/chat/ChatPage.jsx  —  Allatone Connect
+// src/chat/ChatPage.jsx  —  Sellspark Connect
 // ─────────────────────────────────────────────────────────────
 // Used in HRMS (/chat, /intern/chat), the client / vendor portal
 // (/portal/chat) and the standalone app (/chatapp, which adds its own
@@ -41,7 +41,7 @@ import { ActivityView, CallsView, ContactsView, ConvFiles, ConvLinks, ConvMeetin
 const CARD = 'rounded-2xl border border-slate-200/80 bg-white shadow-card';
 export const SECTIONS = [['chats', 'Chats', MessageSquare], ['meetings', 'Meetings', CalendarDays], ['calls', 'Calls', Phone], ['activity', 'Activity', Bell], ['contacts', 'Contacts', Users], ['files', 'Files', FolderOpen], ['reminders', 'Reminders', AlarmClock]];
 // Calendar (hour by hour: meetings, planned tasks, shifts) — staff only
-const STAFF_ONLY = new Set(['reminders']);   // (the Calendar section is in Allatone HRMS)
+const STAFF_ONLY = new Set(['reminders']);   // (the Calendar section is in Sellspark HRMS)
 const FILTERS = [['all', 'All'], ['online', 'Online'], ['unread', 'Unread'], ['starred', 'Starred'], ['group', 'Groups'], ['channel', 'Channels'], ['archived', 'Archived'], ['locked', 'Locked']];
 
 // A pop-up (emoji grid, reactions) closes on a click outside it or Esc
@@ -296,7 +296,7 @@ export default function ChatPage({ standalone = false, search, onSearch }) {
   return (
     <div ref={rootRef} className={`flex flex-col gap-3 ${standalone ? 'h-full' : 'mx-auto max-w-[120rem]'}`} style={height && !standalone ? { height } : undefined}>
       {!standalone && (
-        <nav aria-label="Allatone Connect" className="flex shrink-0 items-center gap-1 overflow-x-auto rounded-2xl border border-slate-200/80 bg-white p-1.5 shadow-card">
+        <nav aria-label="Sellspark Connect" className="flex shrink-0 items-center gap-1 overflow-x-auto rounded-2xl border border-slate-200/80 bg-white p-1.5 shadow-card">
           {SECTIONS.filter(([k]) => staff || !STAFF_ONLY.has(k)).map(([k, l, Icon]) => (
             <button key={k} type="button" onClick={() => section(k)} aria-current={tab === k ? 'page' : undefined}
               className={`relative inline-flex shrink-0 items-center gap-2 rounded-xl px-4 py-2 text-[0.875rem] font-semibold ${tab === k ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'}`}>
@@ -481,7 +481,7 @@ export default function ChatPage({ standalone = false, search, onSearch }) {
                   {tab === 'meetings' ? (meetCode ? <MeetingDetail key={meetCode} code={meetCode} onClose={() => openMeet(null)} onChanged={() => setMeetTick((n) => n + 1)} /> : (
                     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
                       <span className="flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white shadow-lg"><CalendarDays className="h-10 w-10" /></span>
-                      <p className="text-[1.25rem] font-bold text-slate-900">Allatone Connect meetings</p>
+                      <p className="text-[1.25rem] font-bold text-slate-900">Sellspark Connect meetings</p>
                       <p className="max-w-sm text-[0.9375rem] text-slate-500">Video meetings with your team, clients and outside guests — screen sharing, recording, chat and a waiting room. Pick a meeting or start one.</p>
                     </div>
                   )) : active && me && active.locked && !lock.unlocked ? (
@@ -494,8 +494,8 @@ export default function ChatPage({ standalone = false, search, onSearch }) {
                   ) : (
                     <div className="flex flex-1 flex-col items-center justify-center gap-4 overflow-y-auto p-6 text-center">
                       <span className="flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white shadow-lg"><MessageSquarePlus className="h-10 w-10" /></span>
-                      <p className="text-[1.375rem] font-bold text-slate-900">Welcome to Allatone Connect</p>
-                      <p className="max-w-md text-[0.9375rem] text-slate-500">Message colleagues{staff ? ', clients and vendors' : ' at Allatone'} — one-to-one, in groups{staff ? ' and team channels' : ''}. Call, meet and share files, all in one place.</p>
+                      <p className="text-[1.375rem] font-bold text-slate-900">Welcome to Sellspark Connect</p>
+                      <p className="max-w-md text-[0.9375rem] text-slate-500">Message colleagues{staff ? ', clients and vendors' : ' at Sellspark'} — one-to-one, in groups{staff ? ' and team channels' : ''}. Call, meet and share files, all in one place.</p>
                       <FeatureCards staff={staff} onNew={(k) => setDialog({ kind: k })} onSection={section} />
                     </div>
                   )}

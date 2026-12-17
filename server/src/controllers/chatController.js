@@ -604,7 +604,7 @@ async function send(req, res, next) {
     if (files.length) {
       const used = await usedBy(me.id);
       const adding = files.reduce((n, f) => n + f.size, 0);
-      if (used + adding > QUOTA()) throw new AppError(`Your Allatone Connect storage is full (${gb(used)} of ${gb(QUOTA())}) — delete old files you sent, or ask your administrator for more space`, 413);
+      if (used + adding > QUOTA()) throw new AppError(`Your Sellspark Connect storage is full (${gb(used)} of ${gb(QUOTA())}) — delete old files you sent, or ask your administrator for more space`, 413);
     }
     const voice = req.body?.kind === 'voice' && files.length === 1 && /^audio\//.test(files[0].mimetype);
     const kind = voice ? 'voice' : files.length ? 'file' : 'text';
@@ -717,7 +717,7 @@ async function forward(req, res, next) {
     if (atts.length) {
       const adding = atts.reduce((n, a) => n + Number(a.size), 0) * chats.length;
       const used = await usedBy(me.id);
-      if (used + adding > QUOTA()) throw new AppError(`Your Allatone Connect storage is full (${gb(used)} of ${gb(QUOTA())}) — delete old files you sent, or ask your administrator for more space`, 413);
+      if (used + adding > QUOTA()) throw new AppError(`Your Sellspark Connect storage is full (${gb(used)} of ${gb(QUOTA())}) — delete old files you sent, or ask your administrator for more space`, 413);
     }
     const files = [];
     for (const a of atts) files.push({ a, buffer: await store.readFile(path.join(store.UPLOADS, a.stored_path)) });
@@ -874,7 +874,7 @@ async function shareFromDrive(req, res, next) {
     if (!req.file?.buffer) throw new AppError('No file was sent', 400);
     if (req.file.size > MAX_FILE) throw new AppError('This file is over 25 MB — too big for chat', 413);
     const used = await usedBy(me.id);
-    if (used + req.file.size * chats.length > QUOTA()) throw new AppError(`Your Allatone Connect storage is full (${gb(used)} of ${gb(QUOTA())}) — delete old files you sent, or ask your administrator for more space`, 413);
+    if (used + req.file.size * chats.length > QUOTA()) throw new AppError(`Your Sellspark Connect storage is full (${gb(used)} of ${gb(QUOTA())}) — delete old files you sent, or ask your administrator for more space`, 413);
     const buffer = req.file.buffer;
     const name = String(req.body?.name || req.file.originalname || 'file').split('/').pop().slice(0, 255) || 'file';
     const type = String(req.body?.contentType || req.file.mimetype || 'application/octet-stream').slice(0, 120);

@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────
-// src/chat/RemindersView.jsx  —  Reminders (sidebar → Reminders, Allatone Connect → Reminders)
+// src/chat/RemindersView.jsx  —  Reminders (sidebar → Reminders, Sellspark Connect → Reminders)
 // ─────────────────────────────────────────────────────────────
 // Alarms that ring like a call at their time (phone, desktop app, web) with the
 // message: Done · Snooze — and / or an email. Once / daily / weekdays / weekly /
@@ -230,7 +230,7 @@ function ReminderForm({ r, onClose, onSaved }) {
                     <span className={box(via[k])}>{via[k] && <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M3 8.5l3 3 7-7" /></svg>}</span>{l}
                   </label>
                 ))}
-                <label title="SMS isn’t set up for Allatone yet" className="inline-flex cursor-not-allowed items-center gap-2 text-[0.9375rem] text-slate-400">
+                <label title="SMS isn’t set up for Sellspark yet" className="inline-flex cursor-not-allowed items-center gap-2 text-[0.9375rem] text-slate-400">
                   <input type="checkbox" disabled className="sr-only" /><span className={box(false)} />SMS
                 </label>
               </div>

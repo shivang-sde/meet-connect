@@ -3,7 +3,7 @@
 // ─────────────────────────────────────────────────────────────
 // Full-window view of the presenter's shared screen. Mouse moves, clicks,
 // scrolling and keys over it go to the presenter's page ('allatone-input'),
-// which hands them to the Allatone Helper on their PC.
+// which hands them to the Sellspark Helper on their PC.
 //   positions: 0…1 of the picture (letterboxing left out)
 //   moves are sent "lossy" (~30 a second), clicks / keys reliably
 // Stop: the button (or the presenter takes it back).

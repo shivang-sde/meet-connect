@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────
-// src/chat/pickers.jsx  —  dialog + people picker (Allatone Connect chats and meetings)
+// src/chat/pickers.jsx  —  dialog + people picker (Sellspark Connect chats and meetings)
 // ─────────────────────────────────────────────────────────────
 
 import { useEffect, useMemo, useState } from 'react';

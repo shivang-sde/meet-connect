@@ -26,7 +26,7 @@ export default function MeetingResponse() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
   useEffect(() => {
-    document.title = 'Meeting invitation · Allatone';
+    document.title = 'Meeting invitation · Sellspark';
     meetApi.rsvpInfo(token).then((r) => setInfo(r.data.data)).catch((e) => setError(e.response?.data?.message || 'This link doesn’t work'));
   }, [token]);
   async function answer(response) {

@@ -8,7 +8,7 @@
 //   unmute-ask                              host: "please unmute" (nobody can
 //       switch on someone else's microphone)
 //   control-ask / control-ok / control-no / control-stop   "Request control":
-//       with the Allatone Helper on the presenter's PC (meet/helper.js) and
+//       with the Sellspark Helper on the presenter's PC (meet/helper.js) and
 //       their ENTIRE screen shared → Allow → the requester gets a control view;
 //       their mouse / keys travel as 'allatone-input' data to the presenter's
 //       page, which hands them to the helper. Stop: either side, or Stop /
@@ -80,7 +80,7 @@ export async function askControl(name) {
   const note = 'They can use your mouse and keyboard. Take it back any time: Stop on the red bar, or Ctrl+Alt+Q.';
   let n = null;
   if (!card && document.hidden && 'Notification' in window && Notification.permission === 'granted') {
-    try { n = new Notification(`${name} asks to control your screen`, { body: 'Open Allatone to allow or refuse', icon: '/icons/chat-192.png', tag: tid, requireInteraction: true }); n.onclick = () => { window.focus(); n.close(); }; } catch { n = null; }
+    try { n = new Notification(`${name} asks to control your screen`, { body: 'Open Sellspark to allow or refuse', icon: '/icons/chat-192.png', tag: tid, requireInteraction: true }); n.onclick = () => { window.focus(); n.close(); }; } catch { n = null; }
   }
   const races = [choose(`${name} asks to control your screen`, [['yes', 'Allow'], ['no', 'No']], note, tid)];
   if (card) races.push(desk().session.ask({ id: card, kind: 'control', name }).then((a) => (a === 'allow' ? 'yes' : a === 'decline' ? 'no' : new Promise(() => {}))).catch(() => new Promise(() => {})));
@@ -155,7 +155,7 @@ export function useRoomControl(room, info) {
           if (pick !== 'yes') { sendCtrl(room, m.from, { t: 'control-no' }); return; }
           const r = await helperRequest({ t: 'arm', by: m.name, w: st.width || 0, h: st.height || 0 }, ['armed', 'busy']);
           if (r?.t !== 'armed') {
-            toast(r?.t === 'busy' ? `${r.by || 'Someone'} is already in control of this PC` : 'The Allatone Helper didn’t answer — is it running?', { icon: '⚠️' });
+            toast(r?.t === 'busy' ? `${r.by || 'Someone'} is already in control of this PC` : 'The Sellspark Helper didn’t answer — is it running?', { icon: '⚠️' });
             sendCtrl(room, m.from, { t: 'control-no' });
             return;
           }
@@ -164,12 +164,12 @@ export function useRoomControl(room, info) {
           freeScreen();
           return;
         }
-        // nothing on this PC can move the mouse: get Allatone for Windows (one install), or RustDesk
-        const pick = await choose(`${m.name} asks to control your screen`, [['get', 'Get Allatone for Windows'], ['rustdesk', 'Use RustDesk'], ['no', 'No']],
-          'Take control needs Allatone for Windows on this PC — one install; it then also works for meetings in the browser while the app runs.');
+        // nothing on this PC can move the mouse: get Sellspark for Windows (one install), or RustDesk
+        const pick = await choose(`${m.name} asks to control your screen`, [['get', 'Get Sellspark for Windows'], ['rustdesk', 'Use RustDesk'], ['no', 'No']],
+          'Take control needs Sellspark for Windows on this PC — one install; it then also works for meetings in the browser while the app runs.');
         if (pick === 'get') {
           window.open(DESKTOP_DOWNLOAD, '_blank', 'noopener');
-          toast('Install Allatone-Setup.exe and open it — then they can ask again', { icon: '⬇️', duration: 10000 });
+          toast('Install Sellspark-Setup.exe and open it — then they can ask again', { icon: '⬇️', duration: 10000 });
           sendCtrl(room, m.from, { t: 'control-no', why: 'helper' });
         } else if (pick === 'rustdesk') {
           const id = await ask('Your RustDesk ID', { yes: 'Send', no: 'Cancel', icon: '🖱️', input: { placeholder: 'Your RustDesk ID (from the RustDesk app)', value: rustdeskId() } });
@@ -196,7 +196,7 @@ export function useRoomControl(room, info) {
       if (m.t === 'control-blocked') toast(`${m.name}’s PC blocked that click / key — the window there runs as administrator (or it’s a Windows security screen). Ask ${m.name} to do that step.`, { icon: '🛡️', duration: 9000 });
       if (m.t === 'control-no') {
         toast(m.why === 'screen' ? `${m.name} needs to share their entire screen first — then ask again`
-          : m.why === 'helper' ? `${m.name} is installing the Allatone Helper — ask again in a minute`
+          : m.why === 'helper' ? `${m.name} is installing the Sellspark Helper — ask again in a minute`
             : m.why === 'busy' ? `${m.by || 'Someone else'} is already controlling ${m.name}’s screen`
               : `${m.name} didn’t allow control`, { icon: m.why ? 'ℹ️' : '🙅', duration: 7000 });
       }

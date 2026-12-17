@@ -757,7 +757,7 @@ async function pull(req, res, next) {
     const m = await byCode(req.params.code, req);
     if (['ended', 'cancelled'].includes(m.status)) throw new AppError('This meeting has ended', 410);
     const me = await chat.who(req.user.userId);
-    if (me?.kind !== 'staff' || !(await roleOf(m, me.id))) throw new AppError('Only the Allatone team in this meeting can add people', 403);
+    if (me?.kind !== 'staff' || !(await roleOf(m, me.id))) throw new AppError('Only the Sellspark team in this meeting can add people', 403);
     const ids = [...new Set((Array.isArray(req.body?.userIds) ? req.body.userIds : []).map(String))].filter((x) => x && x !== me.id).slice(0, 20);
     if (!ids.length) throw new AppError('Pick who to add', 400);
     const added = [];
@@ -909,7 +909,7 @@ async function cohost(req, res, next) {
     const target = lk.uidOf(req.body?.userId);   // a person, whichever device they're on
     if (!target || target === m.host_id) throw new AppError('Pick someone in the meeting', 400);
     const them = await chat.who(target);
-    if (!them || them.kind !== 'staff') throw new AppError('Only Allatone staff can be co-hosts', 400);
+    if (!them || them.kind !== 'staff') throw new AppError('Only Sellspark staff can be co-hosts', 400);
     const on = req.body?.on !== false;
     const role = on ? 'cohost' : 'attendee';
     const [[inv]] = await pool.query('SELECT id FROM meeting_invites WHERE meeting_id = ? AND user_id = ?', [m.id, target]);
@@ -934,7 +934,7 @@ async function cohosts(req, res, next) {
 async function saveAgenda(req, res, next) {
   try {
     const m = await byCode(req.params.code, req);
-    if (!(await notesAllowed(m, req.user.userId))) throw new AppError('The agenda is for the Allatone team in this meeting', 403);
+    if (!(await notesAllowed(m, req.user.userId))) throw new AppError('The agenda is for the Sellspark team in this meeting', 403);
     const items = (Array.isArray(req.body?.items) ? req.body.items : []).slice(0, 50)
       .map((i) => ({ text: clean(i?.text, 300), done: !!i?.done })).filter((i) => i.text);
     await pool.query('UPDATE meetings SET agenda = ? WHERE id = ?', [JSON.stringify(items), m.id]);
@@ -968,7 +968,7 @@ async function inviteEmail(req, res, next) {
     const m = await byCode(req.params.code, req);
     if (['ended', 'cancelled'].includes(m.status)) throw new AppError('This meeting has ended', 410);
     const me = await chat.who(req.user.userId);
-    if (me?.kind !== 'staff' || !(await roleOf(m, me.id))) throw new AppError('Only the Allatone team in this meeting can invite people', 403);
+    if (me?.kind !== 'staff' || !(await roleOf(m, me.id))) throw new AppError('Only the Sellspark team in this meeting can invite people', 403);
     const email = clean(req.body?.email, 255).toLowerCase();
     if (!EMAIL.test(email)) throw new AppError('Enter a valid email address', 400);
     const name = clean(req.body?.name, 100) || null;
@@ -1111,14 +1111,14 @@ async function notesPeople(m) {
 async function getNotes(req, res, next) {
   try {
     const m = await byCode(req.params.code, req);
-    if (!(await notesAllowed(m, req.user.userId))) throw new AppError('Meeting notes are for the Allatone team in this meeting', 403);
+    if (!(await notesAllowed(m, req.user.userId))) throw new AppError('Meeting notes are for the Sellspark team in this meeting', 403);
     res.json({ success: true, data: await notesFor(m) });
   } catch (err) { next(err); }
 }
 async function saveNotes(req, res, next) {
   try {
     const m = await byCode(req.params.code, req);
-    if (!(await notesAllowed(m, req.user.userId))) throw new AppError('Meeting notes are for the Allatone team in this meeting', 403);
+    if (!(await notesAllowed(m, req.user.userId))) throw new AppError('Meeting notes are for the Sellspark team in this meeting', 403);
     const body = String(req.body?.body ?? '').replace(/\r\n/g, '\n');
     if (body.length > NOTES_MAX) throw new AppError('The notes are too long (100,000 characters at most)', 400);
     const version = Number(req.body?.version) || 0;

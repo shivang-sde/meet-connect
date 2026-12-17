@@ -1,7 +1,7 @@
 // ─────────────────────────────────────────────────────────────
 // src/components/notifications/TabBadge.jsx  —  unread on the browser tab
 // ─────────────────────────────────────────────────────────────
-// Unread Allatone Connect messages, live:
+// Unread Sellspark Connect messages, live:
 //   the tab title "(5) …" and a red dot with the number on the tab icon.
 // Both go away as soon as everything is read. Pages still set their own title —
 // the count is put in front of whatever the title is.
@@ -20,7 +20,7 @@ export default function TabBadge() {
 }
 
 function Badge() {
-  const n = useConnectCounts().unread || 0;   // (HRMS bell notifications stay in Allatone HRMS)
+  const n = useConnectCounts().unread || 0;   // (HRMS bell notifications stay in Sellspark HRMS)
   const icon = useRef({ link: null, href: null, img: null });
 
   // the title: "(n) …" in front of whatever the page set

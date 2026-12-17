@@ -135,7 +135,7 @@ async function login(req, res, next) {
     if (local.length === 1) return await loginIndependent(req, res, email, password, local[0]);
 
     // No Connect-owned account: HRMS-linked accounts must use the HRMS sign-in (JWT handoff).
-    throw new AppError('This account signs in through Allatone HRMS. Use the HRMS sign-in.', 401, 'USE_HRMS_HANDOFF');
+    throw new AppError('This account signs in through Sellspark HRMS. Use the HRMS sign-in.', 401, 'USE_HRMS_HANDOFF');
   } catch (err) { next(err); }
 }
 

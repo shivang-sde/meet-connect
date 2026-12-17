@@ -1,7 +1,7 @@
 // ─────────────────────────────────────────────────────────────
 // src/utils/istTime.js  —  every date and time on screen is India time (IST)
 // ─────────────────────────────────────────────────────────────
-// Allatone runs on India time (the server and its database are IST). A
+// Sellspark runs on India time (the server and its database are IST). A
 // browser formats dates in its own computer's time zone, so someone abroad
 // (or with a PC set to another zone) saw other times. Imported first in
 // main.jsx: toLocaleString / toLocaleDateString / toLocaleTimeString and

@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────
-// src/chat/calls.js  —  Allatone Connect calls (WebRTC): 1-to-1 that can grow into a group call
+// src/chat/calls.js  —  Sellspark Connect calls (WebRTC): 1-to-1 that can grow into a group call
 // ─────────────────────────────────────────────────────────────
 // One call at a time, kept here (not in a page) so it carries on while
 // you move around HRMS. The server only rings and passes connection
@@ -291,7 +291,7 @@ export async function startCall(conv, video) {
 function onIncoming(c) {
   if (state.phase !== 'idle') return;   // the server says busy anyway
   set({ phase: 'incoming', callId: c.callId, conversationId: c.conversationId || null, video: c.video, peer: c.from, minimized: false, peerMedia: { mic: true, camera: c.video, screen: false }, invite: c.group ? { with: c.with || [] } : null, members: [], group: false });
-  // Answered on the phone's ringing screen (Allatone for Android opens …?answer=<call id>) → pick it up now
+  // Answered on the phone's ringing screen (Sellspark for Android opens …?answer=<call id>) → pick it up now
   try {
     const u = new URL(window.location.href);
     if (u.searchParams.get('answer') === c.callId) {
@@ -618,13 +618,13 @@ export function wireCalls() {
     });
   });
   onChat('chat:closed', () => { clearTimeout(lost); if (state.phase !== 'idle') end(); });   // signed out
-  // Allatone for Android: "call in progress" notification while connecting / in the call
+  // Sellspark for Android: "call in progress" notification while connecting / in the call
   // also while I'm calling and it rings (outgoing): "Calling <name>…" — keeps the app alive in the
   // background and its Hang up cancels the call
   subs.add((s) => setOngoing('call', ['outgoing', 'connecting', 'active'].includes(s.phase)
     ? {
       title: s.phase === 'outgoing' ? `${s.callId ? 'Ringing' : 'Calling'} ${s.peer?.name || ''}…`.replace(' …', '…')
-        : s.group ? `Group call · ${(s.members || []).filter((m) => m.state === 'joined').length + 1} people` : s.peer?.name || 'Allatone call',
+        : s.group ? `Group call · ${(s.members || []).filter((m) => m.state === 'joined').length + 1} people` : s.peer?.name || 'Sellspark call',
       video: !!s.video, since: s.phase === 'active' ? s.startedAt : 0,
     }
     : null));

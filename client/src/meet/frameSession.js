@@ -2,7 +2,7 @@
 // src/meet/frameSession.js  —  a meeting / call inside an app window (taskbar layout)
 // ─────────────────────────────────────────────────────────────
 // In the taskbar layout every app runs in its own frame (WindowManager). A
-// meeting or call started in Allatone Connect lives in that frame, so when its
+// meeting or call started in Sellspark Connect lives in that frame, so when its
 // window is minimised or another app covers it, the window manager keeps the
 // frame on screen as a small floating box instead of hiding it — and tells the
 // page to fill that box with the small meeting / call (like the desktop app's
@@ -39,7 +39,7 @@ export function expandFrame() {
   try { window.parent.postMessage({ type: 'allatone:session-expand' }, ORIGIN); } catch { /* */ }
 }
 
-// Allatone for Windows, taskbar layout: a page in an app window reaches the app's
+// Sellspark for Windows, taskbar layout: a page in an app window reaches the app's
 // mini window + mute key (window.top.allatoneDesktop.session) — only that: incoming-call
 // cards and meeting windows stay with the main page (it has its own call layer)
 export function frameDesk() {

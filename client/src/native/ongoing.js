@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────
-// src/native/ongoing.js  —  "call in progress" for Allatone for Android
+// src/native/ongoing.js  —  "call in progress" for Sellspark for Android
 // ─────────────────────────────────────────────────────────────
 // While a 1:1 call or a meeting runs, the app keeps an "ongoing call"
 // notification (an Android foreground service, like WhatsApp / Teams), so the
@@ -22,7 +22,7 @@ const hangers = {};
 
 function push() {
   const cur = now.call || now.meet;
-  const on = !!cur; const title = cur?.title || 'Allatone'; const video = !!cur?.video; const since = cur?.since || 0;
+  const on = !!cur; const title = cur?.title || 'Sellspark'; const video = !!cur?.video; const since = cur?.since || 0;
   if (window.AllatoneNative?.ongoing) { try { window.AllatoneNative.ongoing(on, title, video, since); } catch { /* */ } return; }   // tests
   if (hasPlugin()) AllatoneCall.ongoing({ on, title, video, since }).catch(() => {});
 }

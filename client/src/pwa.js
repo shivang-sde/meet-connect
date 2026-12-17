@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────
-// src/pwa.js  —  installable app (PWA): Allatone Connect
+// src/pwa.js  —  installable app (PWA): Sellspark Connect
 // ─────────────────────────────────────────────────────────────
 // setupPwa()        sets the manifest / title / icons for the page,
 //                   and registers /sw.js (production builds only)
@@ -20,8 +20,8 @@ function setMeta(name, content) {
   el.content = content;
 }
 
-// The page's app identity: always Allatone Connect
-const APP = { manifest: '/manifest.webmanifest', icon: 'chat', theme: '#059669', title: 'Allatone Connect' };
+// The page's app identity: always Sellspark Connect
+const APP = { manifest: '/manifest.webmanifest', icon: 'chat', theme: '#059669', title: 'Sellspark Connect' };
 export function applyAppIdentity() {
   setLink('manifest', APP.manifest);
   setLink('apple-touch-icon', `/icons/${APP.icon}-apple-180.png`);

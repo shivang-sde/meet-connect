@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────
-// src/meet/MeetingsPanel.jsx  —  Allatone Connect "Meetings" tab
+// src/meet/MeetingsPanel.jsx  —  Sellspark Connect "Meetings" tab
 // ─────────────────────────────────────────────────────────────
 //   MeetingsList    left: New meeting · Schedule (staff), All / Upcoming /
 //                   Past, search; date tiles with time and host
@@ -192,7 +192,7 @@ function calendarFile(m) {
   const start = m.startsAt ? new Date(m.startsAt) : new Date();
   const end = new Date(start.getTime() + (m.durationMin || 30) * 60000);
   const esc = (t) => String(t || '').replace(/[\\;,]/g, (c) => `\\${c}`).replace(/\n/g, '\\n');
-  const text = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Allatone//Allatone Connect//EN', 'BEGIN:VEVENT', `UID:${m.code}@allatone`, `DTSTAMP:${z(new Date())}`,
+  const text = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Sellspark//Sellspark Connect//EN', 'BEGIN:VEVENT', `UID:${m.code}@allatone`, `DTSTAMP:${z(new Date())}`,
     `DTSTART:${z(start)}`, `DTEND:${z(end)}`, `SUMMARY:${esc(m.title)}`, `DESCRIPTION:${esc(`${m.description || ''}\n\nJoin: ${m.link}`)}`, `URL:${m.link}`, 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([text], { type: 'text/calendar' }));

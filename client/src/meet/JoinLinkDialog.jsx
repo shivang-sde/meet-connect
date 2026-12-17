@@ -2,7 +2,7 @@
 // src/meet/JoinLinkDialog.jsx  —  join a meeting by pasting its link
 // ─────────────────────────────────────────────────────────────
 // A link in an email opens in the default browser. Pasting it here joins inside
-// Allatone instead. Takes a whole link (a personal ?t= one too) or just the code.
+// Sellspark instead. Takes a whole link (a personal ?t= one too) or just the code.
 // ─────────────────────────────────────────────────────────────
 
 import { useState } from 'react';

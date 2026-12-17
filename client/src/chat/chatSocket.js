@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────
-// src/chat/chatSocket.js  —  the one live connection for Allatone Connect
+// src/chat/chatSocket.js  —  the one live connection for Sellspark Connect
 // ─────────────────────────────────────────────────────────────
 // Opened once you're signed in (any page — so the unread badge and
 // "new message" pop-ups work everywhere), closed on sign-out.
@@ -63,7 +63,7 @@ export function chatEmit(event, data, ack) {
 }
 
 // Total unread (not muted) — refreshed on new messages and reads
-// Allatone Connect counts: unread messages · meetings live now · missed calls
+// Sellspark Connect counts: unread messages · meetings live now · missed calls
 // not yet seen · Activity. Every 30 s and whenever something happens.
 const NO_COUNTS = { unread: 0, chats: 0, meetings: 0, calls: 0, activity: 0, total: 0 };
 export function useConnectCounts() {

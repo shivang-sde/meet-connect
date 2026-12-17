@@ -1,9 +1,9 @@
 // ─────────────────────────────────────────────────────────────
-// src/chat/ConnectElsewhere.jsx  —  Allatone Connect on its own: a page that isn't Connect
+// src/chat/ConnectElsewhere.jsx  —  Sellspark Connect on its own: a page that isn't Connect
 // ─────────────────────────────────────────────────────────────
 //   /, /home …          → Connect (/chatapp)
 //   /chat?… (HRMS link) → the same chat in Connect, keeping the link's details
-//   anything else       → opens in Allatone HRMS (new tab / the Allatone app),
+//   anything else       → opens in Sellspark HRMS (new tab / the Sellspark app),
 //                         Connect stays where it was
 // ─────────────────────────────────────────────────────────────
 

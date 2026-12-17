@@ -1,8 +1,8 @@
 // ─────────────────────────────────────────────────────────────
-// src/App.jsx  —  Allatone Connect (chat, calls, meetings)
+// src/App.jsx  —  Sellspark Connect (chat, calls, meetings)
 // ─────────────────────────────────────────────────────────────
 // Connect is the whole app: sign-in, /chatapp, meeting links, the meeting
-// invitation reply page and alert calls. Any other path opens in Allatone HRMS
+// invitation reply page and alert calls. Any other path opens in Sellspark HRMS
 // (ConnectElsewhere → HRMS_URL + path).
 // ─────────────────────────────────────────────────────────────
 
@@ -61,6 +61,6 @@ export default function App() {
 function MeetingHost() {
   const { active } = useMeetSession();
   if (!active) return null;
-  if (deskMeetings()) return <MeetPopoutPill />;   // Allatone for Windows: the meeting runs in its own window
+  if (deskMeetings()) return <MeetPopoutPill />;   // Sellspark for Windows: the meeting runs in its own window
   return <Suspense fallback={null}><MeetingLayer /></Suspense>;
 }

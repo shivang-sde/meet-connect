@@ -62,7 +62,7 @@ export default function AppUpdate() {
   return (
     <div role="status" className="fixed bottom-4 left-1/2 z-[140] flex -translate-x-1/2 items-center gap-3 rounded-2xl bg-slate-900 px-4 py-2.5 text-[0.875rem] text-white shadow-2xl ring-1 ring-white/10">
       <RefreshCw className="h-4 w-4 text-emerald-400" />
-      <span>Allatone has been updated</span>
+      <span>Sellspark has been updated</span>
       <button type="button" disabled={busy()} onClick={() => reloadFor(ready)} title={busy() ? 'After your call / meeting' : undefined}
         className="rounded-lg bg-emerald-600 px-3 py-1 font-semibold hover:bg-emerald-700 disabled:opacity-50">{busy() ? 'Reload after the call' : 'Reload'}</button>
     </div>
