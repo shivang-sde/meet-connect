@@ -23,6 +23,7 @@ const { pool } = require('../config/db');
 const { AppError } = require('../middleware/errorHandler');
 const live = require('./chatRealtime');
 const push = require('./pushService');
+const { LEGACY_WORKSPACE_ID } = require('../config/workspace');
 
 const STAFF = ['super_admin', 'hr_manager', 'finance', 'employee', 'intern'];
 const DEFAULTS = { enabled: true, retryMin: 5, quietFrom: null, quietTo: null, ringTopics: [] };
@@ -88,9 +89,10 @@ async function start({ kind, refId = null, title, body = '', userIds = [], mode 
     if (!ids.length) return null;
     const id = uuidv4();
     await pool.query(
-      `INSERT INTO alert_calls (id, kind, ref_id, title, body, mode, owner_id, sender_id, channel_id, next_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW() + INTERVAL ? MINUTE)`,
-      [id, kind, refId, String(title).slice(0, 300), String(body || '').slice(0, 1000), mode, ownerId, senderId, channelId, s.retryMin]);
+      `INSERT INTO alert_calls (id, workspace_id, kind, ref_id, title, body, mode, owner_id, sender_id, channel_id, next_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW() + INTERVAL ? MINUTE)`,
+      // Alert calls are started by HRMS (URL monitor, broadcasts, reminders): the legacy workspace in Phase 1.
+      [id, LEGACY_WORKSPACE_ID, kind, refId, String(title).slice(0, 300), String(body || '').slice(0, 1000), mode, ownerId, senderId, channelId, s.retryMin]);
     if (link) await pool.query('UPDATE alert_calls SET link = ? WHERE id = ?', [String(link).slice(0, 500), id]);
     await pool.query('INSERT INTO alert_call_targets (alert_call_id, user_id) VALUES ?', [ids.map((u) => [id, u])]);
     ringUsers(await load(id), ids);
@@ -214,7 +216,7 @@ async function tick() {
         await pool.query("INSERT INTO alert_call_targets (alert_call_id, user_id, state) VALUES (?, ?, 'ringing') ON DUPLICATE KEY UPDATE state = 'ringing'", [c.id, c.owner_id]);
         await pool.query('UPDATE alert_calls SET round = 3, next_at = NOW() + INTERVAL ? MINUTE WHERE id = ?', [s.retryMin, c.id]);
         ringUsers(c, [c.owner_id]);
-        require('./notificationService').createNotification({ userId: c.owner_id, type: 'monitor_down', title: `Nobody answered: ${c.title}`, message: 'The project team didn’t acknowledge the alert call — you are being rung now.', link: `/alert-call/${c.id}`, entityType: 'alert_call', entityId: c.id }).catch(() => {});
+        require('./notificationService').createNotification({ workspaceId: c.workspace_id, userId: c.owner_id, type: 'monitor_down', title: `Nobody answered: ${c.title}`, message: 'The project team didn’t acknowledge the alert call — you are being rung now.', link: `/alert-call/${c.id}`, entityType: 'alert_call', entityId: c.id }).catch(() => {});
       } else {
         await pool.query("UPDATE alert_calls SET status = 'ended', ended_at = NOW(), next_at = NULL WHERE id = ?", [c.id]);
         stopFor(c, waiting);

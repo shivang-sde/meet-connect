@@ -9,10 +9,12 @@ const router = express.Router();
 const tries = rateLimit({ windowMs: 15 * 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false, message: { success: false, message: 'Too many sign-in attempts — wait a few minutes' } });
 
 router.post('/login', tries, c.login);
-router.post('/mfa/verify', tries, c.mfaVerify);
 router.post('/refresh', c.refresh);
 router.post('/logout', c.logout);
 router.get('/me', authenticate, c.me);
+// Which workspaces this principal may enter, and the one it is working in
+router.get('/workspaces', authenticate, c.listWorkspaces);
+router.post('/workspace', authenticate, c.selectWorkspace);
 
 // Forgot password: the password lives in HRMS — its own reset steps (email code → new password),
 // passed straight through (the person's address goes along for HRMS's limits)

@@ -45,10 +45,14 @@ async function identitiesFor(room, uids) {
   const out = list.map((p) => p.identity).filter((i) => want.has(uidOf(i)));
   return out.length ? out : [...want];   // nobody there (yet): the plain ids, as before
 }
-// A pass for one person: identity (user id~device, or guest:<id>), shown name, role
-async function token({ room, identity, name, role = 'attendee', guest = false, ttl = '12h' }) {
+// A pass for one person: identity (user id~device, or guest:<id>), shown name, role.
+// Publishing is on by default (meetings). Remote Desk view passes pass
+// canPublish:false / canPublishData:false so a viewer-only grant cannot send
+// keyboard/mouse data at all; control passes are minted only after the server
+// has recorded CONTROL_ACTIVE consent (Phase 5.6).
+async function token({ room, identity, name, role = 'attendee', guest = false, ttl = '12h', canPublish = true, canPublishData = true, canSubscribe = true }) {
   const at = new AccessToken(KEY(), SECRET(), { identity, name, ttl, metadata: JSON.stringify({ role, guest }) });
-  at.addGrant({ roomJoin: true, room, canPublish: true, canSubscribe: true, canPublishData: true, canUpdateOwnMetadata: true });
+  at.addGrant({ roomJoin: true, room, canPublish, canSubscribe, canPublishData, canUpdateOwnMetadata: true });
   return at.toJwt();
 }
 

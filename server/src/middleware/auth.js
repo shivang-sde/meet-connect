@@ -1,35 +1,115 @@
 // ─────────────────────────────────────────────────────────────
-// src/middleware/auth.js  —  signed in to Allatone Connect?
+// src/middleware/auth.js  —  signed in to Allatone Connect, and where?
 // ─────────────────────────────────────────────────────────────
-// Reads Connect's own access_token cookie (utils/token.js, CONNECT secrets),
-// then the account's current role and permissions (services/accessService.js)
-// so a role change or a deactivation in HRMS reaches Connect without signing in again.
-// req.user = { userId, email, role, ownRole, roleId, roleName, permissions:Set, firstName, lastName }
+// Reads Connect's own access_token cookie, resolves the Connect principal, and
+// then resolves the workspace context:
+//
+//   1. the workspace already selected in the token (`ws`), or
+//   2. an X-Workspace-Id request header, or
+//   3. the principal's only active membership (D-9).
+//
+// Whichever way a workspace id arrives, it is only CONTEXT: it is checked
+// against an active membership here, on every request. A client cannot talk
+// its way into a workspace it does not belong to, and a stale token for a
+// workspace that has since been revoked is rejected.
+//
+// req.user = { principalId, userId, email, firstName, lastName, role, ownRole,
+//              roleId, roleName, permissions:Set, isActive, isPlatformAdmin,
+//              workspaceId, workspaceRole }
+// req.user.userId stays the principal id, which for accounts carried over from
+// before workspaces is the same id their old content already uses.
 // ─────────────────────────────────────────────────────────────
 
 const { verifyAccessToken } = require('../utils/token');
 const { getAccess } = require('../services/accessService');
+const identity = require('../services/identityService');
+const workspaces = require('../services/workspaceService');
+const { AppError } = require('./errorHandler');
+
+function unauthorized(message = 'Not authenticated. Please log in.', code = null) {
+  return new AppError(message, 401, code);
+}
+
+/**
+ * The principal + workspace behind a cookie value, or throws.
+ * Also used by the meeting join page, which works signed in or not.
+ */
+async function resolve(cookieHeader, workspaceHint = null) {
+  const token = cookieHeader;
+  if (!token) throw unauthorized();
+  let decoded;
+  try {
+    decoded = verifyAccessToken(token);
+  } catch (err) {
+    if (err.name === 'TokenExpiredError') throw unauthorized('Token expired. Please refresh.', 'TOKEN_EXPIRED');
+    throw unauthorized('Invalid token.');
+  }
+
+  const principal = await identity.get(decoded.userId);
+  if (!principal) throw unauthorized('Your Connect account was not found. Please log in again.', 'ACCOUNT_REMOVED');
+  if (principal.status !== 'active') {
+    throw unauthorized('Your account is not active. Please contact your administrator.', 'ACCOUNT_INACTIVE');
+  }
+
+  // HRMS-derived business role and permission keys. Absent for an independent
+  // Connect account, which is normal (it has no HRMS account behind it).
+  const access = await getAccess(principal.id);
+  if (access && access.isActive === false) {
+    throw unauthorized('Your account is not active. Please contact your administrator.', 'ACCOUNT_INACTIVE');
+  }
+
+  // ── workspace context ──
+  let workspaceId = decoded.ws || null;
+  if (workspaceHint) workspaceId = String(workspaceHint);
+  let membership = null;
+
+  if (workspaceId) {
+    membership = await workspaces.membership(principal.id, workspaceId);
+    if (!membership || membership.status !== 'active' || membership.workspace_status !== 'active') {
+      throw new AppError('You do not have access to that workspace.', 403, 'WORKSPACE_ACCESS_DENIED');
+    }
+  } else {
+    const mine = await workspaces.listForPrincipal(principal.id);
+    if (mine.length === 1) {
+      membership = await workspaces.membership(principal.id, mine[0].id);
+    }
+    // 0 memberships → no workspace; more than one → the client must choose.
+    // Neither is an error here: the scoped routes say what is missing.
+  }
+
+  return {
+    principalId: principal.id,
+    userId: principal.id,
+    email: principal.email || decoded.email || null,
+    firstName: decoded.first_name || '',
+    lastName: decoded.last_name || '',
+    role: access?.role || 'member',
+    ownRole: access?.ownRole || null,
+    roleId: access?.roleId || null,
+    roleName: access?.roleName || null,
+    permissions: access?.permissions || new Set(),
+    isActive: true,
+    sessionId: decoded.sid || null,
+    isPlatformAdmin: !!principal.is_platform_admin,
+    workspaceId: membership?.workspace_id || null,
+    workspaceRole: membership?.role || null,
+  };
+}
 
 function authenticate(req, res, next) {
-  const token = req.cookies?.access_token;
-  if (!token) return res.status(401).json({ success: false, message: 'Not authenticated. Please log in.' });
-  let decoded;
-  try { decoded = verifyAccessToken(token); } catch (err) {
-    if (err.name === 'TokenExpiredError') return res.status(401).json({ success: false, message: 'Token expired. Please refresh.', code: 'TOKEN_EXPIRED' });
-    return res.status(401).json({ success: false, message: 'Invalid token.' });
-  }
-  req.user = { userId: decoded.userId, email: decoded.email, role: decoded.role, firstName: decoded.first_name, lastName: decoded.last_name };
-  getAccess(req.user.userId)
-    .then((access) => {
-      if (!access || !access.isActive) return res.status(401).json({ success: false, message: 'Your account is not active. Please contact your administrator.', code: 'ACCOUNT_INACTIVE' });
-      req.user.role = access.role;
-      req.user.ownRole = access.ownRole;
-      req.user.roleId = access.roleId;
-      req.user.roleName = access.roleName;
-      req.user.permissions = access.permissions;
-      next();
-    })
+  resolve(req.cookies?.access_token, req.get('x-workspace-id') || null)
+    .then((user) => { req.user = user; next(); })
     .catch(next);
 }
 
-module.exports = { authenticate };
+// Signed in? → req.user; not signed in (or a stale cookie) → guest.
+async function optionalUser(req, res, next) {
+  const token = req.cookies?.access_token;
+  if (!token) return next();
+  try {
+    req.user = await resolve(token, req.get('x-workspace-id') || null);
+  } catch { /* expired / invalid / no access → carry on as a guest */ }
+  next();
+}
+
+module.exports = { authenticate, optionalUser, resolve };

@@ -1,0 +1,151 @@
+{
+  "results": [
+    {
+      "name": "HRMS: login accepted",
+      "ok": true,
+      "detail": "/org/dashboard"
+    },
+    {
+      "name": "HRMS: Connect launch page shows launch button",
+      "ok": true,
+      "detail": "/org/connect-launch"
+    },
+    {
+      "name": "HRMS: exchange body has only {token}",
+      "ok": true,
+      "detail": "token"
+    },
+    {
+      "name": "HRMS: no Authorization header on exchange",
+      "ok": true,
+      "detail": "authorization header absent"
+    },
+    {
+      "name": "HRMS: reached authenticated Connect workspace",
+      "ok": true,
+      "detail": "http://host/chatapp"
+    },
+    {
+      "name": "HRMS->Connect: token not in URL",
+      "ok": true,
+      "detail": "http://host/chatapp"
+    },
+    {
+      "name": "HRMS->Connect: no auth token in localStorage/sessionStorage",
+      "ok": true,
+      "detail": "0 local / 0 session keys"
+    },
+    {
+      "name": "HRMS->Connect: auth cookies are httpOnly",
+      "ok": true,
+      "detail": "SESSION:httpOnly=true,access_token:httpOnly=true,refresh_token:httpOnly=true"
+    },
+    {
+      "name": "HRMS->Connect: /api/auth/me returns 200",
+      "ok": true,
+      "detail": "status=200 email=verify-member@local.test"
+    },
+    {
+      "name": "CRM: login accepted",
+      "ok": true,
+      "detail": "/dashboard"
+    },
+    {
+      "name": "CRM: Connect status page renders",
+      "ok": true,
+      "detail": "3580 chars"
+    },
+    {
+      "name": "CRM: status page lists integration checks",
+      "ok": true,
+      "detail": "handoff/directory/identity text present"
+    },
+    {
+      "name": "CRM: launch button present",
+      "ok": true,
+      "detail": "button[title=\"Open Allatone Connect\"]"
+    },
+    {
+      "name": "CRM: reached authenticated Connect workspace",
+      "ok": true,
+      "detail": "http://host/chatapp"
+    },
+    {
+      "name": "CRM->Connect: token not in URL",
+      "ok": true,
+      "detail": "http://host/chatapp"
+    },
+    {
+      "name": "CRM->Connect: no auth token in localStorage/sessionStorage",
+      "ok": true,
+      "detail": "0 local / 0 session keys"
+    },
+    {
+      "name": "CRM->Connect: auth cookies are httpOnly",
+      "ok": true,
+      "detail": "refresh_token:httpOnly=true,access_token:httpOnly=true,refresh_token:httpOnly=true"
+    },
+    {
+      "name": "CRM->Connect: /api/auth/me returns 200",
+      "ok": true,
+      "detail": "status=200 email=verify-crm-verified@local.test"
+    },
+    {
+      "name": "Isolation: HRMS and CRM Connect identities differ",
+      "ok": true,
+      "detail": "hrms=verify-member@local.test crm=verify-crm-verified@local.test"
+    },
+    {
+      "name": "Connect: standalone login reaches workspace",
+      "ok": true,
+      "detail": "http://host/chatapp"
+    },
+    {
+      "name": "Connect standalone: token not in URL",
+      "ok": true,
+      "detail": "http://host/chatapp"
+    },
+    {
+      "name": "Connect standalone: no auth token in localStorage/sessionStorage",
+      "ok": true,
+      "detail": "0 local / 0 session keys"
+    },
+    {
+      "name": "Connect standalone: auth cookies are httpOnly",
+      "ok": true,
+      "detail": "access_token:httpOnly=true,refresh_token:httpOnly=true"
+    },
+    {
+      "name": "Connect admin: /admin/crm opens for platform admin",
+      "ok": true,
+      "detail": "1995 chars"
+    },
+    {
+      "name": "Connect admin: shows CRM admin content",
+      "ok": true,
+      "detail": "CRM admin labels present"
+    },
+    {
+      "name": "Denial: non-admin cannot use Connect CRM admin",
+      "ok": true,
+      "detail": "page=\"Back to Connect Platform administration only  CRM integratio\" api=403"
+    },
+    {
+      "name": "Mobile: Connect workspace fits 390px",
+      "ok": true,
+      "detail": "horizontal overflow=0px"
+    },
+    {
+      "name": "Mobile: Connect CRM admin fits 390px",
+      "ok": true,
+      "detail": "horizontal overflow=0px"
+    },
+    {
+      "name": "Mobile: CRM Connect status page fits 390px",
+      "ok": true,
+      "detail": "horizontal overflow=0px"
+    }
+  ],
+  "passed": 29,
+  "failed": 0
+}

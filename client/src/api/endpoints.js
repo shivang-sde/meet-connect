@@ -16,6 +16,10 @@ export const authApi = {
   logout: () => api.post('/auth/logout'),
   refresh: () => api.post('/auth/refresh'),
   getMe: () => api.get('/auth/me'),
+  // Phase 1: a person can belong to more than one workspace; the session remembers
+  // which one it is working in (the server still checks membership on every call).
+  workspaces: () => api.get('/auth/workspaces'),
+  selectWorkspace: (workspaceId) => api.post('/auth/workspace', { workspaceId }),
 };
 
 // ── People ───────────────────────────────────────────────────

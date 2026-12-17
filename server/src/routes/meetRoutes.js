@@ -7,22 +7,14 @@
 // ─────────────────────────────────────────────────────────────
 
 const express = require('express');
-const { authenticate } = require('../middleware/auth');
-const { verifyAccessToken } = require('../utils/token');
-const { getAccess } = require('../services/accessService');
+const { authenticate, optionalUser } = require('../middleware/auth');
+const { requireWorkspace } = require('../middleware/workspace');
 const c = require('../controllers/meetController');
 
-// Signed in? → req.user (like authenticate); not signed in → carry on as a guest
-async function maybeUser(req, res, next) {
-  const t = req.cookies?.access_token;
-  if (!t) return next();
-  try {
-    const d = verifyAccessToken(t);
-    const access = await getAccess(d.userId);
-    if (access?.isActive) req.user = { userId: d.userId, email: d.email, role: access.role, firstName: d.first_name, lastName: d.last_name, permissions: access.permissions };
-  } catch { /* expired / bad → guest */ }
-  next();
-}
+// Signed in? → req.user (principal + verified workspace), otherwise a guest.
+// A signed-in person's meeting lookups are scoped to their workspace; a guest's
+// link is the credential (unchanged guest flow).
+const maybeUser = optionalUser;
 
 const router = express.Router();
 
@@ -48,6 +40,7 @@ router.get('/:code([a-z]{3}-[a-z]{4}-[a-z]{3})/chat/:id(\\d+)/file', maybeUser, 
 
 // signed in
 router.use(authenticate);
+router.use(requireWorkspace);
 router.get('/', c.list);
 router.get('/config', c.config);
 router.get('/settings', c.getSettings);               // Settings → Meetings (reminders)

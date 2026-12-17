@@ -8,6 +8,7 @@
 
 const express = require('express');
 const { authenticate } = require('../middleware/auth');
+const { requireWorkspace } = require('../middleware/workspace');
 const { pool } = require('../config/db');
 const hrms = require('../services/hrms');
 
@@ -16,7 +17,7 @@ const TTL = 30 * 60 * 1000;
 const MAX_ITEMS = 600;
 const cache = new Map();   // id → { at, rev, type, body | null }
 
-router.get('/:id/photo', authenticate, async (req, res, next) => {
+router.get('/:id/photo', authenticate, requireWorkspace, async (req, res, next) => {
   try {
     const id = String(req.params.id || '');
     const [[u]] = await pool.query('SELECT id, photo_rev FROM users WHERE id = ?', [id]);

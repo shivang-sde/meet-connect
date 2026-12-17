@@ -1,0 +1,124 @@
+{
+  "crmTenant": "293f7eb2-4dac-47cf-8fe5-32deffce5776",
+  "crmTenantB": "ffb75538-5646-4fd5-96f4-b51c641047c8",
+  "snapshotId": "4ea83685-f38b-4fc9-97de-fd7fff9fc700",
+  "results": [
+    {
+      "name": "CRM: a user could be deactivated through the API",
+      "pass": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "CRM fixture: one user is in the soft-deleted state",
+      "pass": true,
+      "detail": "96716107-0d79-4b6c-9c77-ef948c75d6d7\nUPDATE 1"
+    },
+    {
+      "name": "CRM: DELETE /api/v1/users hard-deletes (no tombstone reaches the export)",
+      "pass": true,
+      "detail": "status=200 — deletion is not representable as a lifecycle state"
+    },
+    {
+      "name": "CRM: first page returns a snapshotId",
+      "pass": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "CRM: final page reports completion",
+      "pass": true,
+      "detail": "hasMore=false"
+    },
+    {
+      "name": "CRM: snapshot contains all three lifecycle states",
+      "pass": true,
+      "detail": "records=3"
+    },
+    {
+      "name": "CRM: frozen lifecycle set is active/inactive/deleted",
+      "pass": true,
+      "detail": "active,deleted,inactive"
+    },
+    {
+      "name": "Connect: CRM source tenant registered and linked to a workspace",
+      "pass": true,
+      "detail": "{"
+    },
+    {
+      "name": "Connect: first page delivered through the real receiver route",
+      "pass": true,
+      "detail": "status=200 {\"success\":true,\"data\":{\"sourceSystem\":\"CRM\",\"syncId\":\"4ea83685-f38b-4fc9-97de-fd7fff9fc700\",\"batchId\":\"4ea83685-f38b-4f"
+    },
+    {
+      "name": "Connect: first page is not marked complete",
+      "pass": true,
+      "detail": "{\"sourceSystem\":\"CRM\",\"syncId\":\"4ea83685-f38b-4fc9-97de-fd7fff9fc700\",\"batchId\":\"4ea83685-f38b-4fc9-97de-fd7fff9fc700:page-0\",\"duplicate\":false,\"status\":\"comple"
+    },
+    {
+      "name": "Connect: the snapshot is still open after a partial page",
+      "pass": true,
+      "detail": "{\"status\":\"completed\",\"snapshot_complete\":0,\"has_more\":1}"
+    },
+    {
+      "name": "Connect: final page delivered and accepted",
+      "pass": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "Connect: reconciled exactly the three CRM records",
+      "pass": true,
+      "detail": "rows=3"
+    },
+    {
+      "name": "Connect: active/inactive/deleted preserved end to end",
+      "pass": true,
+      "detail": "{\"deleted\":1,\"active\":1,\"inactive\":1}"
+    },
+    {
+      "name": "Connect: a replayed batch is accepted idempotently",
+      "pass": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "Connect: replay created no duplicate records",
+      "pass": true,
+      "detail": "rows=3"
+    },
+    {
+      "name": "Connect: an out-of-order batch is accepted but not applied",
+      "pass": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "Connect: stale lifecycle updates did not overwrite newer state",
+      "pass": true,
+      "detail": "[\"deleted\",\"active\",\"inactive\"]"
+    },
+    {
+      "name": "Connect: a second CRM source tenant syncs independently",
+      "pass": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "Connect: tenant A rows untouched by tenant B sync",
+      "pass": true,
+      "detail": "a=3"
+    },
+    {
+      "name": "Connect: tenant B records land only under its own source tenant",
+      "pass": true,
+      "detail": "b=1"
+    },
+    {
+      "name": "Connect: no records leaked into an unrelated source tenant",
+      "pass": true,
+      "detail": "total rows = A + B only"
+    },
+    {
+      "name": "Connect: the snapshot route still requires the integration secret",
+      "pass": true,
+      "detail": "status=404"
+    }
+  ],
+  "failures": 0,
+  "total": 23
+}

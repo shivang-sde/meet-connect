@@ -11,9 +11,9 @@
 // ─────────────────────────────────────────────────────────────
 
 import { useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { Bell, BellRing, CalendarDays, Download, FolderOpen, Hash, LayoutGrid, LogOut, MessageSquare, Phone, Search, Users } from 'lucide-react';
+import { Bell, BellRing, CalendarDays, Download, FolderOpen, Hash, LayoutGrid, LogOut, MessageSquare, Phone, Search, ShieldCheck, Users } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { BrandMark, BrandWordmark } from '../components/brand/Brand';
 import { applyAppIdentity, useInstallPrompt } from '../pwa';
@@ -38,7 +38,7 @@ const NAV = [
 ];
 
 export default function ChatApp() {
-  const { user, logout } = useAuth();
+  const { user, logout, selectWorkspace } = useAuth();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const { canInstall, install } = useInstallPrompt();
@@ -104,6 +104,13 @@ export default function ChatApp() {
           </label>
           <span className="hidden flex-1 md:block" />
           {askNotify && <button type="button" onClick={notify} aria-label="Turn on desktop notifications" title="Turn on desktop notifications" className="relative rounded-xl p-2 text-slate-600 hover:bg-slate-100"><BellRing className="h-5 w-5" /><span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-rose-500" /></button>}
+          {(user?.workspaces?.length || 0) > 1 && (
+            <select value={user?.workspace?.id || ''} onChange={(e) => selectWorkspace(e.target.value, { reload: true })}
+              aria-label="Workspace" title="Switch workspace"
+              className="h-10 w-[7.5rem] shrink-0 rounded-xl border border-slate-200 bg-slate-50 px-2 text-[0.8125rem] font-semibold text-slate-700 focus:border-blue-500 focus:bg-white focus:outline-none sm:w-auto sm:max-w-[11rem] sm:px-2.5">
+              {user.workspaces.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+            </select>
+          )}
           <span className="flex items-center gap-2.5">
             <Avatar person={{ id: user?.id, name }} size="h-10 w-10" text="text-[0.8125rem]" online={online} />
             <span className="hidden leading-tight sm:block">
@@ -111,6 +118,9 @@ export default function ChatApp() {
               <span className={`flex items-center gap-1 text-[0.75rem] ${online ? 'text-emerald-600' : 'text-slate-400'}`}><span className={`h-1.5 w-1.5 rounded-full ${online ? 'bg-emerald-500' : 'bg-slate-300'}`} />{online ? 'Online' : 'Connecting…'}</span>
             </span>
           </span>
+          {user?.isPlatformAdmin && (
+            <Link to="/admin/crm" aria-label="CRM integration administration" title="CRM integration administration" className="rounded-xl p-2 text-slate-500 hover:bg-blue-50 hover:text-blue-700"><ShieldCheck className="h-5 w-5" /></Link>
+          )}
           <button type="button" onClick={async () => { await logout(); navigate('/login', { replace: true, state: { from: { pathname: '/chatapp' } } }); }} aria-label="Sign out" title="Sign out" className="rounded-xl p-2 text-slate-500 hover:bg-rose-50 hover:text-rose-600"><LogOut className="h-5 w-5" /></button>
         </header>
 

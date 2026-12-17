@@ -82,6 +82,17 @@ export function AuthProvider({ children }) {
     return res.data.data.user;
   }
 
+  // ── WORKSPACE ──────────────────────────────────────────────
+  // Several workspaces → the person picks one; the server re-issues the session
+  // cookies for it. A full reload keeps every cached screen and the live socket
+  // from drifting into the previous workspace.
+  async function selectWorkspace(workspaceId, { reload = false } = {}) {
+    const res = await authApi.selectWorkspace(workspaceId);
+    setUser(res.data.data.user);
+    if (reload) window.location.assign(window.location.pathname + window.location.search);
+    return res.data.data.user;
+  }
+
   // ── LOGOUT ───────────────────────────────────────────────
   async function logout() {
     try {
@@ -109,6 +120,7 @@ export function AuthProvider({ children }) {
     refreshUser,
     login,
     verifyMfa,
+    selectWorkspace,
     logout,
     hasRole,
     isAuthenticated: !!user,

@@ -11,6 +11,7 @@
 //   /api/alert-calls  alerts that ring like a call
 //   /api/people       photos (from HRMS)
 //   /api/integration  what HRMS asks Connect to do (shared secret) — routes/integrationRoutes.js
+//   /api/service      trusted HRMS / CRM backend (its own scoped credential) — routes/serviceRoutes.js
 // ─────────────────────────────────────────────────────────────
 
 require('dotenv').config();
@@ -46,13 +47,18 @@ if (process.env.NODE_ENV === 'development') app.use(morgan('dev'));
 
 app.get('/api/health', (req, res) => res.json({ success: true, message: 'Allatone Connect API is running', timestamp: new Date().toISOString() }));
 app.use('/api/auth', require('./routes/authRoutes'));
+app.use('/api/workspaces', require('./routes/workspaceRoutes'));
+app.use('/api/admin', require('./routes/adminRoutes'));
 app.use('/api/people', require('./routes/peopleRoutes'));
 app.use('/api/presence', require('./routes/presenceRoutes'));
 app.use('/api/chat', require('./routes/chatRoutes'));
 app.use('/api/meet', require('./routes/meetRoutes'));
 app.use('/api/alert-calls', require('./routes/alertCallRoutes'));
 app.use('/api/reminders', require('./routes/reminderRoutes'));    // reminders live in HRMS (passed on)
+app.use('/api/connect', require('./routes/connectRoutes'));
 app.use('/api/integration', require('./routes/integrationRoutes'));
+app.use('/api/service', require('./routes/serviceRoutes'));
+app.use('/api/remote', require('./routes/remoteRoutes'));    // Remote Desk native consent/input checks (Phase 5.6)
 
 app.use('*', (req, res) => res.status(404).json({ success: false, message: `Route not found: ${req.method} ${req.originalUrl}` }));
 app.use(errorHandler);
@@ -67,6 +73,10 @@ async function startServer() {
   const server = app.listen(PORT, () => {
     require('./services/chatRealtime').init(server);
     require('./services/directory').initDirectory();               // people copy from HRMS (every 2 min)
+    try { require('./services/crmDirectoryExport').initCrmExportJob(); } catch (e) { console.warn('crm export init:', e.message); }
+    const cleanup = () => require('./services/hrmsDirectoryReconcile').cleanupExpiredReplayRecords().catch(() => {});
+    cleanup();
+    setInterval(cleanup, 60 * 60 * 1000).unref?.();
     if (process.env.JOBS !== 'off') {
       require('./controllers/meetController').initMeetingJobs();   // meeting reminders (every minute)
       require('./services/alertCalls').initAlertCalls();          // ring again / ring the owner / end

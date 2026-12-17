@@ -24,6 +24,7 @@ const { AppError } = require('../middleware/errorHandler');
 const lk = require('./livekit');
 const storage = require('./objectStorage');
 const { fromDb } = require('./fsTime');
+const { roomFor } = require('../config/workspace');
 
 const BUCKET = () => process.env.RECORDINGS_BUCKET || 'hrms-recordings';
 const PREFIX = 'recordings/';
@@ -62,7 +63,7 @@ async function start(m, userId) {
   const id = uuidv4();
   await pool.query("INSERT INTO meeting_recordings (id, meeting_id, started_by, status) VALUES (?, ?, ?, 'starting')", [id, m.id, userId]);
   try {
-    const info = await lk.startRecording(m.id, `${m.code}-${id}`);
+    const info = await lk.startRecording(roomFor(m.workspace_id, m.id), `${m.code}-${id}`);
     await pool.query("UPDATE meeting_recordings SET egress_id = ?, status = 'recording' WHERE id = ? AND status = 'starting'", [info.egressId, id]);
   } catch (e) {
     await pool.query("UPDATE meeting_recordings SET status = 'failed', error = ?, ended_at = NOW() WHERE id = ?", [String(e.message || e).slice(0, 500), id]);
@@ -181,10 +182,10 @@ async function retryPending() {
 // host can record again
 async function settleLost() {
   const [rows] = await pool.query(
-    "SELECT r.*, m.code FROM meeting_recordings r INNER JOIN meetings m ON m.id = r.meeting_id WHERE r.status IN ('starting', 'recording') AND r.started_at < NOW() - INTERVAL 5 MINUTE LIMIT 20");
+    "SELECT r.*, m.code, m.workspace_id FROM meeting_recordings r INNER JOIN meetings m ON m.id = r.meeting_id WHERE r.status IN ('starting', 'recording') AND r.started_at < NOW() - INTERVAL 5 MINUTE LIMIT 20");
   for (const r of rows) {
     let active;
-    try { active = (await lk.activeRecordings(r.meeting_id)).some((e) => e.egressId === r.egress_id); } catch { continue; }   // LiveKit unreachable — next time
+    try { active = (await lk.activeRecordings(roomFor(r.workspace_id, r.meeting_id))).some((e) => e.egressId === r.egress_id); } catch { continue; }   // LiveKit unreachable — next time
     if (active) continue;
     const local = path.join(lk.recordingsDir(), `${r.code}-${r.id}.mp4`);
     if (fs.existsSync(local)) {
@@ -196,10 +197,10 @@ async function settleLost() {
   // stopped (or the meeting ended) but LiveKit's "finished" message never came:
   // once the recorder is gone, upload the file it wrote
   const [waiting] = await pool.query(
-    "SELECT r.*, m.code, r.ended_at < NOW() - INTERVAL 30 MINUTE AS stale FROM meeting_recordings r INNER JOIN meetings m ON m.id = r.meeting_id WHERE r.status = 'processing' AND r.local_file IS NULL AND r.ended_at < NOW() - INTERVAL 3 MINUTE LIMIT 20");
+    "SELECT r.*, m.code, m.workspace_id, r.ended_at < NOW() - INTERVAL 30 MINUTE AS stale FROM meeting_recordings r INNER JOIN meetings m ON m.id = r.meeting_id WHERE r.status = 'processing' AND r.local_file IS NULL AND r.ended_at < NOW() - INTERVAL 3 MINUTE LIMIT 20");
   for (const r of waiting) {
     let active;
-    try { active = (await lk.activeRecordings(r.meeting_id)).some((e) => e.egressId === r.egress_id); } catch { continue; }
+    try { active = (await lk.activeRecordings(roomFor(r.workspace_id, r.meeting_id))).some((e) => e.egressId === r.egress_id); } catch { continue; }
     if (active) continue;
     const local = path.join(lk.recordingsDir(), `${r.code}-${r.id}.mp4`);
     if (fs.existsSync(local)) await pool.query("UPDATE meeting_recordings SET local_file = ?, size_bytes = ? WHERE id = ? AND local_file IS NULL", [local, fs.statSync(local).size, r.id]);

@@ -18,6 +18,8 @@ function errorHandler(err, req, res, _next) {
     success: false,
     message: err.message || 'Internal server error',
   };
+  // Stable machine-readable reason for clients (workspace selection, session reuse …)
+  if (err.code) response.code = err.code;
 
   if (process.env.NODE_ENV === 'development') {
     response.stack = err.stack;
@@ -33,11 +35,13 @@ function errorHandler(err, req, res, _next) {
  *
  * USAGE:
  *   throw new AppError('User not found', 404);
+ *   throw new AppError('Choose a workspace', 403, 'WORKSPACE_REQUIRED');
  */
 class AppError extends Error {
-  constructor(message, statusCode = 500) {
+  constructor(message, statusCode = 500, code = null) {
     super(message);
     this.statusCode = statusCode;
+    this.code = code;
     this.name = 'AppError';
   }
 }

@@ -8,7 +8,8 @@
     "start": "node src/app.js",
     "dev": "node --watch src/app.js",
     "migrate": "node scripts/migrate.js",
-    "import-from-hrms": "node scripts/import-from-hrms.js"
+    "import-from-hrms": "node scripts/import-from-hrms.js",
+    "test": "node --test --test-concurrency=1 \"test/*.test.js\""
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
@@ -28,5 +29,8 @@
     "oci-objectstorage": "^2.144.0",
     "socket.io": "^4.8.1",
     "uuid": "^9.0.0"
+  },
+  "devDependencies": {
+    "supertest": "^7.3.2"
   }
 }

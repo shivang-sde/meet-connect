@@ -8,6 +8,7 @@
 const { Router } = require('express');
 const multer = require('multer');
 const { authenticate } = require('../middleware/auth');
+const { requireWorkspace } = require('../middleware/workspace');
 const c = require('../controllers/chatController');
 const lock = require('../controllers/chatLockController');
 
@@ -18,6 +19,7 @@ const files = (req, res, next) => upload.array('files', 10)(req, res, (err) => (
 
 const router = Router();
 router.use(authenticate);
+router.use(requireWorkspace);   // every chat lives inside one workspace
 
 router.get('/conversations', c.conversations);
 // my chat folders (private): name + colour, chats grouped inside

@@ -75,6 +75,19 @@ async function run(reason) {
     }
     const tickets = (d.tickets || []).map((r) => ({ ...r, created_at: dt(r.created_at), updated_at: dt(r.updated_at) }));
     await mirror(conn, 'tickets', TICKET_COLS, tickets, { keep: !nightly });
+    // Keep Connect's principals in step with the people copy: a new HRMS account
+    // gets a principal (and can sign in) but NOT a workspace membership — access
+    // is granted explicitly by a workspace admin. An independent Connect account
+    // (own password, not an HRMS person) is never touched here.
+    await conn.query(
+      `INSERT INTO connect_principals (id, email, display_name, status, is_independent)
+       SELECT u.id, u.email, TRIM(CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, ''))),
+              IF(u.is_active = 1, 'active', 'suspended'), 0
+         FROM users u WHERE u.id IS NOT NULL AND u.id <> ''
+       ON DUPLICATE KEY UPDATE
+         connect_principals.email = IF(connect_principals.is_independent = 1, connect_principals.email, VALUES(email)),
+         connect_principals.display_name = IF(connect_principals.is_independent = 1, connect_principals.display_name, VALUES(display_name)),
+         connect_principals.status = IF(connect_principals.is_independent = 1, connect_principals.status, VALUES(status)`);
     await conn.commit();
   } catch (e) { await conn.rollback().catch(() => {}); throw e; } finally { conn.release(); }
   if (d.now) await setState('tickets_since', d.now);

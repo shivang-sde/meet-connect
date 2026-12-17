@@ -93,7 +93,7 @@ async function missedBell(call, userId, group) {
     const kind = call.video ? 'video call' : 'voice call';
     const base = await chatBase(userId);
     require('./notificationService').createNotification({
-      userId, type: 'chat', title: `Missed ${group ? 'group ' : ''}${kind} from ${call.from?.name || 'someone'}`,
+      userId, workspaceId: call.workspaceId, type: 'chat', title: `Missed ${group ? 'group ' : ''}${kind} from ${call.from?.name || 'someone'}`,
       message: group ? 'They tried to add you to a call' : 'Open the chat to call back',
       link: call.conversationId && !group ? `${base}?c=${call.conversationId}` : base, entityType: 'chat', entityId: null,
     });
@@ -144,7 +144,7 @@ async function finish(call, status, reason) {
     await pool.query('UPDATE chat_members SET last_read_id = GREATEST(last_read_id, ?) WHERE conversation_id = ? AND user_id IN (?)', [msgId, call.conversationId, seen]);
     const [[row]] = await pool.query('SELECT * FROM chat_messages WHERE id = ?', [msgId]);
     const [msg] = await require('../controllers/chatController').shapeMessages([row]);
-    rt.emitToUsers([call.hostId, call.calleeId], 'message:new', msg);
+    rt.emitToUsers([call.hostId, call.calleeId], 'message:new', msg, call.workspaceId);
     if (['missed', 'offline'].includes(status) && callee) await missedBell(call, call.calleeId, false);
     // who was in the call, and when (the call's details; group calls in each person's call history)
     for (const m of call.members.values()) {
@@ -164,8 +164,9 @@ async function finish(call, status, reason) {
 function attach(io, socket) {
   ioRef = io;
   const me = socket.data.userId;
+  const ws = socket.data.user?.workspaceId;   // a call never leaves its workspace
   const toSocket = (sid, event, data) => sid && io.to(sid).emit(event, data);
-  const toUser = (uid, event, data) => io.to(`u:${uid}`).emit(event, data);
+  const toUser = (uid, event, data) => io.to(`w:${ws}:u:${uid}`).emit(event, data);
   const ok = (ack, data) => typeof ack === 'function' && ack(data);
   const mine = (callId) => {
     const c = calls.get(String(callId || ''));
@@ -213,7 +214,7 @@ function attach(io, socket) {
     try {
       const cid = String(msg?.conversationId || '');
       const [rows] = await pool.query(
-        `SELECT c.kind, m.user_id FROM chat_conversations c INNER JOIN chat_members m ON m.conversation_id = c.id AND m.left_at IS NULL WHERE c.id = ?`, [cid]);
+        `SELECT c.kind, c.workspace_id, m.user_id FROM chat_conversations c INNER JOIN chat_members m ON m.conversation_id = c.id AND m.left_at IS NULL WHERE c.id = ? AND c.workspace_id = ?`, [cid, ws]);
       if (!rows.length || !rows.some((r) => r.user_id === me)) return ok(ack, { error: 'Chat not found' });
       if (rows[0].kind !== 'direct') return ok(ack, { error: 'Start a call from a 1-to-1 chat, then add people' });
       const calleeId = rows.find((r) => r.user_id !== me)?.user_id;
@@ -221,7 +222,7 @@ function attach(io, socket) {
       if (inCall(me)) return ok(ack, { error: 'You are already on a call' });
       const rt = require('./chatRealtime');
       const from = { id: me, name: await nameOf(me) };
-      const call = { id: uuidv4(), conversationId: cid, hostId: me, calleeId, video: !!msg?.video, startedAt: Date.now(), from, members: new Map() };
+      const call = { id: uuidv4(), conversationId: cid, workspaceId: rows[0].workspace_id || ws, hostId: me, calleeId, video: !!msg?.video, startedAt: Date.now(), from, members: new Map() };
       call.members.set(me, { id: me, name: from.name, state: 'joined', socket: socket.id, joinedAt: Date.now(), invitedAt: Date.now(), segments: [{ join: Date.now() }] });
       call.members.set(calleeId, { id: calleeId, name: await nameOf(calleeId), state: 'ringing', invitedBy: me, invitedAt: Date.now(), invites: [{ by: me, at: Date.now() }] });
       const phone = await push.hasDevices(calleeId).catch(() => false);
@@ -276,7 +277,7 @@ function attach(io, socket) {
     clearTimeout(m.timer);
     if (!c.answeredAt) c.answeredAt = Date.now();
     if (!m.phoneStopped) { m.phoneStopped = true; push.stopRing([me], c.id).catch(() => {}); }   // answered here → the phone stops ringing
-    socket.to(`u:${me}`).emit('call:ended', { callId: c.id, reason: 'answered_elsewhere' });   // stop ringing in my other tabs
+    socket.to(`w:${ws}:u:${me}`).emit('call:ended', { callId: c.id, reason: 'answered_elsewhere' });   // stop ringing in my other tabs
     toJoined(c, 'call:joined', { callId: c.id, user: { id: me, name: m.name } }, me);
     toJoined(c, 'call:accepted', { callId: c.id }, me);   // the caller of a 1-to-1 call stops its ringtone
     members(c);
@@ -290,7 +291,7 @@ function attach(io, socket) {
     if (!c || !m || m.state !== 'ringing') return;
     m.state = 'declined'; m.endedAt = Date.now(); clearTimeout(m.timer);
     if (!m.phoneStopped) { m.phoneStopped = true; push.stopRing([me], c.id).catch(() => {}); }
-    socket.to(`u:${me}`).emit('call:ended', { callId: c.id, reason: 'declined' });
+    socket.to(`w:${ws}:u:${me}`).emit('call:ended', { callId: c.id, reason: 'declined' });
     if (!c.answeredAt) { toJoined(c, 'call:ended', { callId: c.id, reason: 'declined' }); finish(c, 'declined', 'declined'); return; }
     toJoined(c, 'call:declined', { callId: c.id, user: { id: me, name: m.name } });
     members(c);
@@ -355,7 +356,7 @@ function attach(io, socket) {
       if (!c.chatId) {
         const id = uuidv4();
         const names = people.map((p) => String(p.name || '').split(' ')[0]).filter(Boolean).join(', ').slice(0, 80);
-        await pool.query("INSERT INTO chat_conversations (created_at, id, kind, name, description, created_by) VALUES ((UTC_TIMESTAMP(3) + INTERVAL 330 MINUTE), ?, 'group', ?, ?, ?)", [id, `Call: ${names}`, 'Chat from a group call', me]);
+        await pool.query("INSERT INTO chat_conversations (created_at, id, workspace_id, kind, name, description, created_by) VALUES ((UTC_TIMESTAMP(3) + INTERVAL 330 MINUTE), ?, ?, 'group', ?, ?, ?)", [id, c.workspaceId || ws, `Call: ${names}`, 'Chat from a group call', me]);
         c.chatId = id;
         await addMembers(id, [me], 'owner');
         await systemLine(id, 'Chat for this group call');
@@ -426,7 +427,7 @@ function declineByToken(token) {
   if (!c || !m || m.state !== 'ringing') return false;
   m.state = 'declined'; m.endedAt = Date.now(); clearTimeout(m.timer); m.phoneStopped = true;
   if (ioRef) {
-    ioRef.to(`u:${t.u}`).emit('call:ended', { callId: c.id, reason: 'declined' });
+    ioRef.to(`w:${c.workspaceId}:u:${t.u}`).emit('call:ended', { callId: c.id, reason: 'declined' });
     if (!c.answeredAt) {
       for (const x of joined(c)) ioRef.to(x.socket).emit('call:ended', { callId: c.id, reason: 'declined' });
     } else {

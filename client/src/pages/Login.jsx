@@ -23,7 +23,7 @@ const write = (k, v) => { try { if (v) localStorage.setItem(k, v); else localSto
 const afterLogin = (location) => { const f = location.state?.from; return f?.pathname ? `${f.pathname}${f.search || ''}${f.hash || ''}` : '/chatapp'; };
 
 export default function Login() {
-  const { login, verifyMfa, isAuthenticated, loading } = useAuth();
+  const { login, verifyMfa, selectWorkspace, logout, isAuthenticated, loading, user } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const saved = read(EMAIL_KEY);
@@ -36,8 +36,15 @@ export default function Login() {
   const [mfa, setMfa] = useState(null);          // challenge token after the password
   const [code, setCode] = useState('');
   const [backup, setBackup] = useState(false);
+  // Several workspaces and no chosen one yet (D-9): the person must pick.
+  const mine = user?.workspaces || [];
+  const picking = isAuthenticated && user?.needsWorkspaceSelection && mine.length > 1 ? mine : null;
 
-  if (!loading && isAuthenticated) return <Navigate to={afterLogin(location)} replace />;
+  // Signed in with no workspace at all (D-9: zero active memberships → deny):
+  // say so instead of bouncing to an app that will refuse every request.
+  const noWorkspace = isAuthenticated && !picking && !user?.workspace;
+
+  if (!loading && isAuthenticated && !picking && !noWorkspace) return <Navigate to={afterLogin(location)} replace />;
 
   async function submit(e) {
     e.preventDefault();
@@ -48,6 +55,9 @@ export default function Login() {
       write(EMAIL_KEY, remember ? email.trim() : '');
       if (r?.mfaRequired) { setMfa(r.mfaToken); setCode(''); setBackup(false); return; }
       toast.success('Welcome back!');
+      // Several workspaces and none chosen yet: the picker below must stay on
+      // screen. Navigating here would enter the app without a workspace.
+      if (r?.needsWorkspaceSelection || !r?.workspace) return;
       navigate(afterLogin(location), { replace: true });
     } catch (err) {
       toast.error(err.response?.data?.message || 'Invalid email or password');
@@ -70,6 +80,57 @@ export default function Login() {
       if (/password again|locked/i.test(msg)) { setMfa(null); setPassword(''); }
       setCode('');
     } finally { setBusy(false); }
+  }
+
+  async function choose(id) {
+    setBusy(true);
+    try {
+      // A full reload, exactly like the header switcher: the new workspace cookie
+      // is what every later request and the live socket must use, and nothing
+      // cached from the previous context may survive the switch.
+      await selectWorkspace(id, { reload: true });
+      toast.success('Welcome back!');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not open that workspace');
+    } finally { setBusy(false); }
+  }
+
+  if (noWorkspace) {
+    return (
+      <LoginShell product="Allatone Connect" title="No workspace yet" subtitle="Your account is not a member of any workspace">
+        {({ c }) => (
+          <div className="mt-7 space-y-4">
+            <p className={`text-[0.9375rem] ${c.sub}`}>
+              You are signed in as <b>{user?.email}</b>, but no workspace has added you.
+              Ask an administrator to add you to a workspace, then sign in again.
+            </p>
+            <button type="button" onClick={logout} className={BUTTON} style={BUTTON_BG}>Sign out</button>
+          </div>
+        )}
+      </LoginShell>
+    );
+  }
+
+  if (picking) {
+    return (
+      <LoginShell product="Allatone Connect" title="Choose a workspace" subtitle="Your account belongs to more than one">
+        {({ c }) => (
+          <div className="mt-7 space-y-3">
+            {picking.map((w) => (
+              <button key={w.id} type="button" disabled={busy} onClick={() => choose(w.id)}
+                className="flex w-full items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white/80 px-4 py-3.5 text-left transition hover:border-blue-500 hover:bg-blue-50/60">
+                <span className="min-w-0">
+                  <span className={`block truncate text-[0.9375rem] font-semibold ${c.label}`}>{w.name}</span>
+                  <span className={`block text-[0.75rem] ${c.sub}`}>{w.role === 'WORKSPACE_ADMIN' ? 'Workspace admin' : 'Member'}</span>
+                </span>
+                {busy ? <Loader2 className="h-5 w-5 animate-spin text-slate-400" /> : <ArrowRight className="h-5 w-5 shrink-0 text-slate-400" />}
+              </button>
+            ))}
+            <p className={`pt-1 text-[0.8125rem] ${c.sub}`}>You can switch again later from the chat header.</p>
+          </div>
+        )}
+      </LoginShell>
+    );
   }
 
   return (

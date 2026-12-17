@@ -28,6 +28,7 @@ export default defineConfig({
   },
   server: {
     port: 5190,
+    cors: { origin: ['http://localhost:3000','http://localhost:8090','http://localhost:8080'], credentials: true },
     proxy: {
       // live updates (socket.io WebSocket) — must come before /api
       '/api/socket': { target: API, ws: true, changeOrigin: true },

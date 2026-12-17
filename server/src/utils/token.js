@@ -22,8 +22,11 @@ const REFRESH_EXPIRES = process.env.JWT_REFRESH_EXPIRES_IN || '30d';
 /**
  * Creates a short-lived access token.
  * Payload contains only what middleware needs to authorize requests.
+ * `ws` is the SELECTED workspace (context, not permission): middleware still
+ * checks an active membership on every request, so a forged or stale value
+ * cannot grant anything.
  */
-function generateAccessToken(user) {
+function generateAccessToken(user, workspaceId = null, sessionId = null) {
   return jwt.sign(
     {
       userId: user.id,
@@ -31,6 +34,8 @@ function generateAccessToken(user) {
       role: user.role,
       first_name: user.first_name,
       last_name: user.last_name,
+      ws: workspaceId || null,
+      sid: sessionId || null,
     },
     ACCESS_SECRET,
     { expiresIn: ACCESS_EXPIRES }
@@ -41,11 +46,15 @@ function generateAccessToken(user) {
  * Creates a long-lived refresh token.
  * Contains minimal info — just enough to look up the session.
  */
+// `jti` makes every refresh token distinct even when two are minted inside the
+// same second — without it a rotation could re-issue the exact token it just
+// replaced, and replayed-token detection would see no difference.
 function generateRefreshToken(user, sessionId) {
   return jwt.sign(
     {
       userId: user.id,
       sessionId: sessionId,
+      jti: require('crypto').randomUUID(),
     },
     REFRESH_SECRET,
     { expiresIn: REFRESH_EXPIRES }

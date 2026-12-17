@@ -8,6 +8,7 @@
 
 const express = require('express');
 const { authenticate } = require('../middleware/auth');
+const { requireWorkspace } = require('../middleware/workspace');
 const { AppError } = require('../middleware/errorHandler');
 const { can } = require('../services/accessService');
 const { pool } = require('../config/db');
@@ -15,6 +16,7 @@ const ac = require('../services/alertCalls');
 
 const router = express.Router();
 router.use(authenticate);
+router.use(requireWorkspace);
 const wrap = (fn) => async (req, res, next) => { try { await fn(req, res); } catch (e) { next(e); } };
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 

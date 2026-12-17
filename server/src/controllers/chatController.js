@@ -34,6 +34,7 @@ const notify = require('../services/notificationService');
 const push = require('../services/pushService');
 const { fromDb } = require('../services/fsTime');
 const chatLock = require('./chatLockController');   // the database clock is IST; the pool reads times as UTC
+const { LEGACY_WORKSPACE_ID } = require('../config/workspace');
 
 const MAX_TEXT = 8000;
 const MAX_FILE = 25 * 1024 * 1024;
@@ -52,7 +53,21 @@ async function who(userId) {
   const [[u]] = await pool.query(
     `SELECT u.id, u.first_name, u.last_name, u.email, u.role, u.is_active, cu.company_id, cc.company_name, cc.entity_type
        FROM users u LEFT JOIN client_users cu ON cu.user_id = u.id LEFT JOIN client_companies cc ON cc.id = cu.company_id WHERE u.id = ?`, [userId]);
-  if (!u) return null;
+  if (!u) {
+    // An independent Connect account has no HRMS person behind it: it takes part
+    // as an ordinary member of its own workspace (the workspace boundary, not the
+    // HRMS role, is what decides who it can see).
+    const [[p]] = await pool.query('SELECT id, email, display_name, status FROM connect_principals WHERE id = ?', [userId]);
+    if (!p) return null;
+    const [first, ...rest] = String(p.display_name || '').trim().split(/\s+/);
+    const member = {
+      id: p.id, first_name: first || String(p.email || '').split('@')[0] || '', last_name: rest.join(' '),
+      email: p.email, role: 'member', is_active: p.status === 'active', company_id: null, company_name: null,
+      entity_type: null, kind: 'staff', name: p.display_name || p.email,
+    };
+    whoCache.set(userId, { at: Date.now(), u: member });
+    return member;
+  }
   u.kind = STAFF_ROLES.includes(u.role) ? 'staff' : u.entity_type === 'vendor' ? 'vendor' : 'client';
   u.name = nameOf(u);
   whoCache.set(userId, { at: Date.now(), u });
@@ -93,10 +108,15 @@ async function canReach(me, them) {
 }
 
 // (an archived chat — its project was deleted — is closed: it isn't listed and takes nothing more)
-async function membership(conversationId, userId) {
+// Every HTTP path passes the caller's workspace, so a conversation id from
+// another workspace is simply "not found" — it never confirms the chat exists.
+async function membership(conversationId, userId, workspaceId = null) {
+  const vals = [userId, conversationId];
+  if (workspaceId) vals.push(workspaceId);
   const [[m]] = await pool.query(
     `SELECT c.*, m.role AS my_role, m.last_read_id, m.muted, m.pinned, m.hidden, m.archived, m.locked, m.starred FROM chat_conversations c
-       INNER JOIN chat_members m ON m.conversation_id = c.id AND m.user_id = ? AND m.left_at IS NULL WHERE c.id = ? AND c.archived_at IS NULL`, [userId, conversationId]);
+       INNER JOIN chat_members m ON m.conversation_id = c.id AND m.user_id = ? AND m.left_at IS NULL
+      WHERE c.id = ? AND c.archived_at IS NULL${workspaceId ? ' AND c.workspace_id = ?' : ''}`, vals);
   if (!m) throw new AppError('Chat not found', 404);
   return m;
 }
@@ -108,10 +128,19 @@ async function peopleById(ids) {
     `SELECT u.id, u.first_name, u.last_name, u.email, u.role, ep.designation, cc.company_name, cc.entity_type
        FROM users u LEFT JOIN employee_profiles ep ON ep.user_id = u.id LEFT JOIN client_users cu ON cu.user_id = u.id LEFT JOIN client_companies cc ON cc.id = cu.company_id
       WHERE u.id IN (?)`, [[...new Set(ids)]]);
-  return Object.fromEntries(rows.map((u) => [u.id, {
+  const out = Object.fromEntries(rows.map((u) => [u.id, {
     id: u.id, name: nameOf(u), email: u.email, designation: u.designation || null,
     kind: STAFF_ROLES.includes(u.role) ? 'staff' : u.entity_type === 'vendor' ? 'vendor' : 'client', company: u.company_name || null,
   }]));
+  // principals with no HRMS person (independent Connect accounts) still appear by name
+  const missing = [...new Set(ids)].filter((id) => !out[id] && id);
+  if (missing.length) {
+    const [ps] = await pool.query('SELECT id, email, display_name FROM connect_principals WHERE id IN (?)', [missing]);
+    for (const p of ps) {
+      out[p.id] = { id: p.id, name: p.display_name || p.email, email: p.email, designation: null, kind: 'member', company: null };
+    }
+  }
+  return out;
 }
 
 async function shapeMessages(rows) {
@@ -166,7 +195,7 @@ async function starMessage(req, res, next) {
   try {
     const [[m]] = await pool.query('SELECT id, conversation_id, deleted_at FROM chat_messages WHERE id = ?', [Number(req.params.id) || 0]);
     if (!m) throw new AppError('Message not found', 404);
-    const mine = await membership(m.conversation_id, req.user.userId);
+    const mine = await membership(m.conversation_id, req.user.userId, req.user.workspaceId);
     if (mine.locked && !chatLock.unlocked(req)) throw new AppError('This chat is locked — enter your chat PIN', 423);
     if (req.body?.starred === false) await pool.query('DELETE FROM chat_starred WHERE user_id = ? AND message_id = ?', [req.user.userId, m.id]);
     else {
@@ -198,18 +227,21 @@ function preview(m, sender) {
 }
 
 // One conversation, as the list shows it, for this person
-async function conversationFor(conversationId, userId) {
-  const list = await listFor(userId, [conversationId]);
+async function conversationFor(conversationId, userId, workspaceId = null) {
+  const list = await listFor(userId, [conversationId], workspaceId);
   return list[0] || null;
 }
 
-async function listFor(userId, onlyIds = null) {
+async function listFor(userId, onlyIds = null, workspaceId = null) {
+  const params = [userId];
+  if (onlyIds) params.push(onlyIds);
+  if (workspaceId) params.push(workspaceId);
   const [convs] = await pool.query(
     `SELECT c.id, c.kind, c.name, c.description, c.created_by, c.last_message_id, c.last_message_at, c.created_at,
             m.role AS my_role, m.last_read_id, m.muted, m.pinned, m.hidden, m.archived, m.locked, m.starred
        FROM chat_conversations c INNER JOIN chat_members m ON m.conversation_id = c.id AND m.user_id = ? AND m.left_at IS NULL
-      WHERE c.archived_at IS NULL ${onlyIds ? 'AND c.id IN (?)' : ''}
-      ORDER BY m.pinned DESC, COALESCE(c.last_message_at, c.created_at) DESC LIMIT 500`, onlyIds ? [userId, onlyIds] : [userId]);
+      WHERE c.archived_at IS NULL ${onlyIds ? 'AND c.id IN (?)' : ''} ${workspaceId ? 'AND c.workspace_id = ?' : ''}
+      ORDER BY m.pinned DESC, COALESCE(c.last_message_at, c.created_at) DESC LIMIT 500`, params);
   if (!convs.length) return [];
   const ids = convs.map((c) => c.id);
   const [mem] = await pool.query('SELECT conversation_id, user_id, role, last_read_id, joined_at FROM chat_members WHERE conversation_id IN (?) AND left_at IS NULL', [ids]);
@@ -250,14 +282,14 @@ async function listFor(userId, onlyIds = null) {
 async function conversations(req, res, next) {
   try {
     const me = await meOf(req);
-    res.json({ success: true, data: { me: { id: me.id, name: me.name, kind: me.kind, role: me.role }, conversations: await listFor(me.id) } });
+    res.json({ success: true, data: { me: { id: me.id, name: me.name, kind: me.kind, role: me.role }, conversations: await listFor(me.id, null, req.user.workspaceId) } });
   } catch (err) { next(err); }
 }
 
 async function one(req, res, next) {
   try {
-    await membership(req.params.id, req.user.userId);
-    res.json({ success: true, data: await conversationFor(req.params.id, req.user.userId) });
+    await membership(req.params.id, req.user.userId, req.user.workspaceId);
+    res.json({ success: true, data: await conversationFor(req.params.id, req.user.userId, req.user.workspaceId) });
   } catch (err) { next(err); }
 }
 
@@ -277,7 +309,7 @@ async function unread(req, res, next) {
         WHERE m.status = 'live' AND m.started_at IS NOT NULL AND (m.host_id = ? OR i.id IS NOT NULL OR cm.user_id IS NOT NULL)`, [me, me, me]);
     const [[nt]] = await pool.query(
       `SELECT COUNT(*) AS n, SUM(title LIKE 'Missed %') AS calls FROM notifications
-        WHERE user_id = ? AND type = 'chat' AND is_read = 0 AND created_at > NOW() - INTERVAL 14 DAY`, [me]);
+        WHERE user_id = ? AND workspace_id = ? AND type = 'chat' AND is_read = 0 AND created_at > NOW() - INTERVAL 14 DAY`, [me, req.user.workspaceId]);
     const meetings = Number(mt.n); const calls = Number(nt.calls || 0); const activity = Number(nt.n);
     res.json({ success: true, data: { unread: Number(x.n), chats: Number(x.chats), meetings, calls, activity, total: Number(x.n) + meetings + activity } });
   } catch (err) { next(err); }
@@ -295,8 +327,11 @@ async function people(req, res, next) {
     if (ids && !ids.length) return res.json({ success: true, data: [] });
     const roleFilter = me.kind !== 'staff' || me.role === 'intern' ? 'AND u.role IN (?)' : '';
     const params = [me.id, like, like, like];
+    // Only people who are members of the caller's workspace are reachable at all.
     let sql = `SELECT u.id FROM users u LEFT JOIN client_users cu ON cu.user_id = u.id LEFT JOIN client_companies cc ON cc.id = cu.company_id
-                WHERE u.is_active = 1 AND u.id <> ? AND (CONCAT(u.first_name, ' ', u.last_name) LIKE ? OR u.email LIKE ? OR cc.company_name LIKE ?)`;
+                WHERE u.is_active = 1 AND u.id <> ? AND (CONCAT(u.first_name, ' ', u.last_name) LIKE ? OR u.email LIKE ? OR cc.company_name LIKE ?)
+                  AND u.id IN (SELECT principal_id FROM workspace_memberships WHERE workspace_id = ? AND status = 'active')`;
+    params.push(req.user.workspaceId);
     if (roleFilter) { sql += ` ${roleFilter}`; params.push(STAFF_ROLES); }
     if (ids) { sql += ' AND u.id IN (?)'; params.push(ids); }
     sql += ` ORDER BY (u.role IN (?)) DESC, u.first_name LIMIT ${limit}`;
@@ -332,14 +367,16 @@ async function systemLine(conversationId, text) {
 // POST /chat/direct { userId }
 // The 1:1 chat between two people — created if it doesn't exist yet.
 // `showBoth`: un-hide it for the other person too (something new is in it).
-async function directWith(meId, themId, { showBoth = false } = {}) {
+// A direct chat belongs to one workspace. Callers that come from a workspace
+// request pass its id; integration paths (HRMS) stay in the legacy workspace.
+async function directWith(meId, themId, { showBoth = false, workspaceId = LEGACY_WORKSPACE_ID } = {}) {
   const key = [meId, themId].sort().join('|');
-  const [[found]] = await pool.query('SELECT id FROM chat_conversations WHERE direct_key = ?', [key]);
+  const [[found]] = await pool.query('SELECT id FROM chat_conversations WHERE direct_key = ? AND workspace_id = ?', [key, workspaceId]);
   let id = found?.id;
   if (!id) {
     id = uuidv4();
-    await pool.query("INSERT INTO chat_conversations (created_at, id, kind, direct_key, created_by) VALUES ((UTC_TIMESTAMP(3) + INTERVAL 330 MINUTE), ?, 'direct', ?, ?) ON DUPLICATE KEY UPDATE id = id", [id, key, meId]);
-    const [[again]] = await pool.query('SELECT id FROM chat_conversations WHERE direct_key = ?', [key]);
+    await pool.query("INSERT INTO chat_conversations (created_at, id, workspace_id, kind, direct_key, created_by) VALUES ((UTC_TIMESTAMP(3) + INTERVAL 330 MINUTE), ?, ?, 'direct', ?, ?) ON DUPLICATE KEY UPDATE id = id", [id, workspaceId, key, meId]);
+    const [[again]] = await pool.query('SELECT id FROM chat_conversations WHERE direct_key = ? AND workspace_id = ?', [key, workspaceId]);
     id = again.id;
     await addMembers(id, [meId, themId]);
   } else {
@@ -353,8 +390,8 @@ async function startDirect(req, res, next) {
     const me = await meOf(req);
     const them = await who(String(req.body?.userId || ''));
     if (!(await canReach(me, them))) throw new AppError('You can’t start a chat with this person', 403);
-    const { id, created } = await directWith(me.id, them.id);
-    res.status(created ? 201 : 200).json({ success: true, data: await conversationFor(id, me.id) });
+    const { id, created } = await directWith(me.id, them.id, { workspaceId: req.user.workspaceId });
+    res.status(created ? 201 : 200).json({ success: true, data: await conversationFor(id, me.id, req.user.workspaceId) });
   } catch (err) { next(err); }
 }
 
@@ -369,11 +406,11 @@ async function createGroup(req, res, next) {
     if (!wanted.length) throw new AppError('Add at least one person', 400);
     for (const u of wanted) if (!(await canReach(me, await who(u)))) throw new AppError('You can’t add one of these people', 403);
     const id = uuidv4();
-    await pool.query("INSERT INTO chat_conversations (created_at, id, kind, name, description, created_by) VALUES ((UTC_TIMESTAMP(3) + INTERVAL 330 MINUTE), ?, 'group', ?, ?, ?)", [id, name, clean(req.body?.description, 500) || null, me.id]);
+    await pool.query("INSERT INTO chat_conversations (created_at, id, workspace_id, kind, name, description, created_by) VALUES ((UTC_TIMESTAMP(3) + INTERVAL 330 MINUTE), ?, ?, 'group', ?, ?, ?)", [id, req.user.workspaceId, name, clean(req.body?.description, 500) || null, me.id]);
     await addMembers(id, [me.id], 'owner');
     await addMembers(id, wanted);
     await systemLine(id, `${me.name} created the group “${name}”`);
-    res.status(201).json({ success: true, data: await conversationFor(id, me.id) });
+    res.status(201).json({ success: true, data: await conversationFor(id, me.id, req.user.workspaceId) });
   } catch (err) { next(err); }
 }
 
@@ -384,13 +421,13 @@ async function createChannel(req, res, next) {
     if (me.kind !== 'staff' || me.role === 'intern') throw new AppError('Only staff can create channels', 403);
     const name = clean(req.body?.name, 60).replace(/^#/, '').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
     if (name.length < 2) throw new AppError('Channel names are 2–60 letters, numbers or dashes', 400);
-    const [[dup]] = await pool.query("SELECT id FROM chat_conversations WHERE kind = 'channel' AND name = ? AND archived_at IS NULL", [name]);
+    const [[dup]] = await pool.query("SELECT id FROM chat_conversations WHERE workspace_id = ? AND kind = 'channel' AND name = ? AND archived_at IS NULL", [req.user.workspaceId, name]);
     if (dup) throw new AppError('A channel with that name already exists — join it instead', 409);
     const id = uuidv4();
-    await pool.query("INSERT INTO chat_conversations (created_at, id, kind, name, description, created_by) VALUES ((UTC_TIMESTAMP(3) + INTERVAL 330 MINUTE), ?, 'channel', ?, ?, ?)", [id, name, clean(req.body?.description, 500) || null, me.id]);
+    await pool.query("INSERT INTO chat_conversations (created_at, id, workspace_id, kind, name, description, created_by) VALUES ((UTC_TIMESTAMP(3) + INTERVAL 330 MINUTE), ?, ?, 'channel', ?, ?, ?)", [id, req.user.workspaceId, name, clean(req.body?.description, 500) || null, me.id]);
     await addMembers(id, [me.id], 'owner');
     await systemLine(id, `${me.name} created #${name}`);
-    res.status(201).json({ success: true, data: await conversationFor(id, me.id) });
+    res.status(201).json({ success: true, data: await conversationFor(id, me.id, req.user.workspaceId) });
   } catch (err) { next(err); }
 }
 async function browseChannels(req, res, next) {
@@ -401,7 +438,7 @@ async function browseChannels(req, res, next) {
       `SELECT c.id, c.name, c.description, c.last_message_at,
               (SELECT COUNT(*) FROM chat_members m WHERE m.conversation_id = c.id AND m.left_at IS NULL) AS members,
               EXISTS(SELECT 1 FROM chat_members m WHERE m.conversation_id = c.id AND m.user_id = ? AND m.left_at IS NULL) AS joined
-         FROM chat_conversations c WHERE c.kind = 'channel' AND c.archived_at IS NULL ORDER BY c.name`, [me.id]);
+         FROM chat_conversations c WHERE c.kind = 'channel' AND c.archived_at IS NULL AND c.workspace_id = ? ORDER BY c.name`, [me.id, req.user.workspaceId]);
     res.json({ success: true, data: rows.map((r) => ({ ...r, members: Number(r.members), joined: !!r.joined })) });
   } catch (err) { next(err); }
 }
@@ -409,11 +446,11 @@ async function joinChannel(req, res, next) {
   try {
     const me = await meOf(req);
     if (me.kind !== 'staff') throw new AppError('Channels are for staff', 403);
-    const [[c]] = await pool.query("SELECT id, name FROM chat_conversations WHERE id = ? AND kind = 'channel' AND archived_at IS NULL", [req.params.id]);
+    const [[c]] = await pool.query("SELECT id, name FROM chat_conversations WHERE id = ? AND kind = 'channel' AND archived_at IS NULL AND workspace_id = ?", [req.params.id, req.user.workspaceId]);
     if (!c) throw new AppError('Channel not found', 404);
     await addMembers(c.id, [me.id]);
     await systemLine(c.id, `${me.name} joined #${c.name}`);
-    res.json({ success: true, data: await conversationFor(c.id, me.id) });
+    res.json({ success: true, data: await conversationFor(c.id, me.id, req.user.workspaceId) });
   } catch (err) { next(err); }
 }
 
@@ -424,7 +461,7 @@ async function joinChannel(req, res, next) {
 async function addPeople(req, res, next) {
   try {
     const me = await meOf(req);
-    const c = await membership(req.params.id, me.id);
+    const c = await membership(req.params.id, me.id, req.user.workspaceId);
     if (c.kind === 'direct') throw new AppError('Start a group to add more people', 400);
     if (me.kind !== 'staff') throw new AppError('Only staff can add people', 403);
     if (c.kind === 'group' && !['owner', 'admin'].includes(c.my_role)) throw new AppError('Only group admins can add people', 403);
@@ -440,7 +477,7 @@ async function addPeople(req, res, next) {
     await addMembers(c.id, ids);
     await systemLine(c.id, `${me.name} added ${names.join(', ')}`);
     live.emitToUsers(ids, 'conversation:update', { id: c.id });
-    res.json({ success: true, data: await conversationFor(c.id, me.id) });
+    res.json({ success: true, data: await conversationFor(c.id, me.id, req.user.workspaceId) });
   } catch (err) { next(err); }
 }
 
@@ -448,7 +485,7 @@ async function addPeople(req, res, next) {
 async function removePerson(req, res, next) {
   try {
     const me = await meOf(req);
-    const c = await membership(req.params.id, me.id);
+    const c = await membership(req.params.id, me.id, req.user.workspaceId);
     if (c.kind === 'direct') throw new AppError('You can hide a 1-to-1 chat instead', 400);
     const target = String(req.params.userId);
     const self = target === me.id;
@@ -477,7 +514,7 @@ async function removePerson(req, res, next) {
 async function rename(req, res, next) {
   try {
     const me = await meOf(req);
-    const c = await membership(req.params.id, me.id);
+    const c = await membership(req.params.id, me.id, req.user.workspaceId);
     if (c.kind === 'direct') throw new AppError('1-to-1 chats have no name', 400);
     if (!['owner', 'admin'].includes(c.my_role)) throw new AppError('Only admins can change this', 403);
     let name = req.body?.name !== undefined ? clean(req.body.name, c.kind === 'channel' ? 60 : 100) : c.name;
@@ -497,7 +534,7 @@ async function rename(req, res, next) {
 // PATCH /chat/conversations/:id/me { muted, pinned, hidden, archived, locked, starred } ; PATCH …/members/:userId/role { role }
 async function myPrefs(req, res, next) {
   try {
-    const c = await membership(req.params.id, req.user.userId);
+    const c = await membership(req.params.id, req.user.userId, req.user.workspaceId);
     const sets = []; const vals = [];
     for (const k of ['muted', 'pinned', 'hidden', 'archived', 'starred']) if (typeof req.body?.[k] === 'boolean') { sets.push(`${k} = ?`); vals.push(req.body[k] ? 1 : 0); }
     // lock: needs my chat PIN set; unlock: needs the PIN entered (the unlock token)
@@ -514,7 +551,7 @@ async function myPrefs(req, res, next) {
 async function setRole(req, res, next) {
   try {
     const me = await meOf(req);
-    const c = await membership(req.params.id, me.id);
+    const c = await membership(req.params.id, me.id, req.user.workspaceId);
     if (c.my_role !== 'owner') throw new AppError('Only the owner can make admins', 403);
     const role = req.body?.role === 'admin' ? 'admin' : 'member';
     await pool.query("UPDATE chat_members SET role = ? WHERE conversation_id = ? AND user_id = ? AND role <> 'owner'", [role, c.id, String(req.params.userId)]);
@@ -529,7 +566,7 @@ async function setRole(req, res, next) {
 // GET /chat/conversations/:id/messages?before=&after=
 async function messages(req, res, next) {
   try {
-    const mine = await membership(req.params.id, req.user.userId);
+    const mine = await membership(req.params.id, req.user.userId, req.user.workspaceId);
     if (mine.locked && !chatLock.unlocked(req)) throw new AppError('This chat is locked — enter your chat PIN', 423);
     const before = Number(req.query.before) || null;
     const after = Number(req.query.after) || null;
@@ -559,7 +596,7 @@ function slowDown(userId) {
 async function send(req, res, next) {
   try {
     const me = await meOf(req);
-    const c = await membership(req.params.id, me.id);
+    const c = await membership(req.params.id, me.id, req.user.workspaceId);
     slowDown(me.id);
     const text = String(req.body?.text ?? '').replace(/\r\n/g, '\n').trim().slice(0, MAX_TEXT);
     const files = req.files || [];
@@ -648,7 +685,7 @@ async function deliver(c, me, msgId, { kind, text, fileCount = 0, mentions = [],
     // the bell: only when not online, at most every 10 minutes a chat
     if (live.isOnline(t.user_id) && !mentioned) continue;
     if (Number(t.recent) && !mentioned) continue;
-    notify.createNotification({ userId: t.user_id, type: 'chat', title: note.title, message: shown, link: note.link, entityType: 'chat', entityId: null, push: false });
+    notify.createNotification({ workspaceId: c.workspace_id, userId: t.user_id, type: 'chat', title: note.title, message: shown, link: note.link, entityType: 'chat', entityId: null, push: false });
     await pool.query('UPDATE chat_members SET notified_at = (UTC_TIMESTAMP(3) + INTERVAL 330 MINUTE) WHERE conversation_id = ? AND user_id = ?', [c.id, t.user_id]);
   }
   return msg;
@@ -675,7 +712,7 @@ async function forward(req, res, next) {
     if (!targets.length) throw new AppError('Pick at least one chat or person', 400);
     if (targets.length > 20) throw new AppError('Forward to 20 chats at most at a time', 400);
     const chats = [];
-    for (const id of targets) chats.push(await membership(id, me.id));   // I must be in each
+    for (const id of targets) chats.push(await membership(id, me.id, req.user.workspaceId));   // I must be in each
     const [atts] = await pool.query('SELECT * FROM chat_attachments WHERE message_id = ?', [src.id]);
     if (atts.length) {
       const adding = atts.reduce((n, a) => n + Number(a.size), 0) * chats.length;
@@ -740,7 +777,7 @@ async function postText(me, conversationIds, userIds, rawText) {
     if (!targets.length) throw new AppError('Pick at least one chat or person', 400);
     if (targets.length > 20) throw new AppError('Send to 20 chats at most at a time', 400);
     const chats = [];
-    for (const id of targets) chats.push(await membership(id, me.id));
+    for (const id of targets) chats.push(await membership(id, me.id, req.user.workspaceId));
     slowDown(me.id);
     for (const c of chats) {
       const [r] = await pool.query('INSERT INTO chat_messages (created_at, conversation_id, sender_id, kind, body) VALUES ((UTC_TIMESTAMP(3) + INTERVAL 330 MINUTE), ?, ?, ?, ?)', [c.id, me.id, 'text', text]);
@@ -775,11 +812,12 @@ async function postSystem(conversationId, text, botName = process.env.MONITOR_AL
 // missing; the staff given (the URL's alert people) are added so they see what is posted there
 async function alertChannel(ownerId, memberIds = []) {
   const name = String(process.env.MONITOR_ALERT_CHANNEL || 'allatone-alert').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'allatone-alert';
-  let [[c]] = await pool.query("SELECT id FROM chat_conversations WHERE kind = 'channel' AND name = ? AND archived_at IS NULL", [name]);
+  // Monitor alerts come from HRMS, which is the legacy workspace in Phase 1.
+  let [[c]] = await pool.query("SELECT id FROM chat_conversations WHERE kind = 'channel' AND name = ? AND archived_at IS NULL AND workspace_id = ?", [name, LEGACY_WORKSPACE_ID]);
   if (!c) {
     const id = uuidv4();
-    await pool.query("INSERT INTO chat_conversations (created_at, id, kind, name, description, created_by) VALUES ((UTC_TIMESTAMP(3) + INTERVAL 330 MINUTE), ?, 'channel', ?, ?, ?)",
-      [id, name, 'URL Monitor alerts — a site going down or coming back up is posted here', ownerId || null]);
+    await pool.query("INSERT INTO chat_conversations (created_at, id, workspace_id, kind, name, description, created_by) VALUES ((UTC_TIMESTAMP(3) + INTERVAL 330 MINUTE), ?, ?, 'channel', ?, ?, ?)",
+      [id, LEGACY_WORKSPACE_ID, name, 'URL Monitor alerts — a site going down or coming back up is posted here', ownerId || null]);
     if (ownerId) await addMembers(id, [ownerId], 'owner');
     await systemLine(id, `#${name} was made for URL Monitor alerts`);
     c = { id };
@@ -814,7 +852,7 @@ async function shareFromDrive(req, res, next) {
     if (!targets.length) throw new AppError('Pick at least one chat or person', 400);
     if (targets.length > 20) throw new AppError('Send to 20 chats at most at a time', 400);
     const chats = [];
-    for (const id of targets) chats.push(await membership(id, me.id));
+    for (const id of targets) chats.push(await membership(id, me.id, req.user.workspaceId));
     let link = null;
     try { link = req.body?.link ? JSON.parse(req.body.link) : null; } catch { link = null; }
     if (link?.url) {
@@ -866,7 +904,7 @@ async function shareFromDrive(req, res, next) {
 async function ownMessage(req) {
   const [[m]] = await pool.query('SELECT * FROM chat_messages WHERE id = ?', [Number(req.params.id) || 0]);
   if (!m) throw new AppError('Message not found', 404);
-  await membership(m.conversation_id, req.user.userId);
+  await membership(m.conversation_id, req.user.userId, req.user.workspaceId);
   return m;
 }
 async function emitUpdate(m) {
@@ -921,7 +959,7 @@ async function react(req, res, next) {
 // POST /chat/conversations/:id/read { lastId }
 async function markRead(req, res, next) {
   try {
-    const c = await membership(req.params.id, req.user.userId);
+    const c = await membership(req.params.id, req.user.userId, req.user.workspaceId);
     const lastId = Number(req.body?.lastId) || Number(c.last_message_id) || 0;
     const [r] = await pool.query('UPDATE chat_members SET last_read_id = ? WHERE conversation_id = ? AND user_id = ? AND last_read_id < ?', [Math.min(lastId, Number(c.last_message_id) || lastId), c.id, req.user.userId, lastId]);
     if (r.affectedRows) {
@@ -940,7 +978,7 @@ async function seenBy(req, res, next) {
   try {
     const [[m]] = await pool.query('SELECT id, conversation_id, sender_id, created_at FROM chat_messages WHERE id = ? AND deleted_at IS NULL', [Number(req.params.id) || 0]);
     if (!m) throw new AppError('Message not found', 404);
-    const c = await membership(m.conversation_id, req.user.userId);
+    const c = await membership(m.conversation_id, req.user.userId, req.user.workspaceId);
     if (m.sender_id !== req.user.userId && !['owner', 'admin'].includes(c.my_role)) throw new AppError('Only its sender or a group admin can see this', 403);
     const [rows] = await pool.query(
       `SELECT user_id, last_read_id FROM chat_members WHERE conversation_id = ? AND left_at IS NULL AND joined_at <= ? AND (user_id <> ? OR ? IS NULL)`,
@@ -962,7 +1000,7 @@ async function file(req, res, next) {
   try {
     const [[a]] = await pool.query('SELECT * FROM chat_attachments WHERE id = ?', [req.params.id]);
     if (!a) throw new AppError('File not found', 404);
-    await membership(a.conversation_id, req.user.userId);
+    await membership(a.conversation_id, req.user.userId, req.user.workspaceId);
     const inline = req.query.download !== '1' && INLINE.test(a.content_type);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'");
@@ -1023,7 +1061,7 @@ async function myFiles(req, res, next) {
 // GET /chat/conversations/:id/files
 async function chatFiles(req, res, next) {
   try {
-    await membership(req.params.id, req.user.userId);
+    await membership(req.params.id, req.user.userId, req.user.workspaceId);
     res.json({ success: true, data: await fileList(req.user.userId, { ...opts(req), conversationId: req.params.id }) });
   } catch (err) { next(err); }
 }
@@ -1032,7 +1070,7 @@ async function chatFiles(req, res, next) {
 const LINK_RE = /https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"]/g;
 async function chatLinks(req, res, next) {
   try {
-    await membership(req.params.id, req.user.userId);
+    await membership(req.params.id, req.user.userId, req.user.workspaceId);
     const [rows] = await pool.query(
       "SELECT id, sender_id, body, created_at FROM chat_messages WHERE conversation_id = ? AND deleted_at IS NULL AND body REGEXP 'https?://' ORDER BY id DESC LIMIT 300", [req.params.id]);
     const people = await peopleById(rows.map((r) => r.sender_id).filter(Boolean));
@@ -1171,9 +1209,10 @@ async function search(req, res, next) {
     const inChat = req.query.conversationId ? String(req.query.conversationId) : null;   // ?conversationId= : only this chat (membership is checked by the join)
     const [rows] = await pool.query(
       `SELECT msg.* FROM chat_messages msg INNER JOIN chat_members cm ON cm.conversation_id = msg.conversation_id AND cm.user_id = ? AND cm.left_at IS NULL
-        WHERE msg.deleted_at IS NULL AND msg.kind IN ('text', 'file') AND msg.body LIKE ? ${inChat ? 'AND msg.conversation_id = ?' : ''} ${chatLock.unlocked(req) ? '' : 'AND cm.locked = 0'} ORDER BY msg.id DESC LIMIT 50`, [req.user.userId, `%${q.replace(/[%_]/g, '\\$&')}%`, ...(inChat ? [inChat] : [])]);
+         INNER JOIN chat_conversations cv ON cv.id = msg.conversation_id AND cv.workspace_id = ?
+        WHERE msg.deleted_at IS NULL AND msg.kind IN ('text', 'file') AND msg.body LIKE ? ${inChat ? 'AND msg.conversation_id = ?' : ''} ${chatLock.unlocked(req) ? '' : 'AND cm.locked = 0'} ORDER BY msg.id DESC LIMIT 50`, [req.user.userId, req.user.workspaceId, `%${q.replace(/[%_]/g, '\\$&')}%`, ...(inChat ? [inChat] : [])]);
     const msgs = await shapeMessages(rows);
-    const convs = Object.fromEntries((await listFor(req.user.userId, [...new Set(rows.map((r) => r.conversation_id))].length ? [...new Set(rows.map((r) => r.conversation_id))] : ['-'])).map((c) => [c.id, c]));
+    const convs = Object.fromEntries((await listFor(req.user.userId, [...new Set(rows.map((r) => r.conversation_id))].length ? [...new Set(rows.map((r) => r.conversation_id))] : ['-'], req.user.workspaceId)).map((c) => [c.id, c]));
     res.json({ success: true, data: msgs.map((m) => ({ ...m, conversation: convs[m.conversationId] ? { id: m.conversationId, name: convs[m.conversationId].name, kind: convs[m.conversationId].kind } : null })) });
   } catch (err) { next(err); }
 }

@@ -15,11 +15,31 @@ const { pool } = require('../config/db');
 const TTL_MS = 30 * 1000;
 const cache = new Map();
 
+// A Connect-owned account has no HRMS role to inherit, and Phase 1 has no screen
+// that edits permissions per person. Rather than leave it unable to do anything,
+// it gets the everyday set: chat, meetings it is part of, and their recordings.
+// Anything administrative (retention, workspace settings, deleting recordings)
+// stays off. A later phase replaces this with explicit per-principal permissions.
+const CONNECT_MEMBER_PERMISSIONS = [
+  'meetings.create', 'meetings.edit', 'meetings.notify',
+  'meeting_recordings.view', 'meeting_recordings.create',
+];
+
 async function getAccess(userId) {
   const hit = cache.get(userId);
   if (hit && Date.now() - hit.at < TTL_MS) return hit.access;
   const [[u]] = await pool.query('SELECT id, role, role_id, role_name, full_access, permissions, is_active FROM users WHERE id = ?', [userId]);
-  if (!u) return null;
+  if (!u) {
+    const [[p]] = await pool.query('SELECT id, status, is_independent FROM connect_principals WHERE id = ?', [userId]);
+    if (!p || !p.is_independent) return null;
+    const own = {
+      userId: p.id, role: 'member', ownRole: 'member', fullAccess: false,
+      roleId: null, roleName: 'Connect member',
+      permissions: new Set(CONNECT_MEMBER_PERMISSIONS), isActive: p.status === 'active',
+    };
+    cache.set(userId, { at: Date.now(), access: own });
+    return own;
+  }
   let keys = u.permissions;
   if (typeof keys === 'string') { try { keys = JSON.parse(keys); } catch { keys = []; } }
   const full = u.role === 'super_admin' || !!u.full_access;
@@ -40,4 +60,4 @@ async function getAccess(userId) {
 function invalidateUser(userId) { if (userId) cache.delete(userId); else cache.clear(); }
 const can = (req, key) => !!req.user?.permissions?.has(key);
 
-module.exports = { getAccess, invalidateUser, can };
+module.exports = { getAccess, invalidateUser, can, CONNECT_MEMBER_PERMISSIONS };

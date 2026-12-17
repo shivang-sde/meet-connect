@@ -34,6 +34,8 @@ const { STAFF_ROLES: STAFF } = require('../config/roles');
 const workLog = require('../services/meetingWorkLog');
 const recordings = require('../services/meetingRecordings');
 const { can } = require('../services/accessService');
+const { roomFor, parseRoom, LEGACY_WORKSPACE_ID } = require('../config/workspace');
+const workspaceSvc = require('../services/workspaceService');
 
 const clean = (v, max) => String(v ?? '').trim().slice(0, max);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -60,14 +62,25 @@ function requireLiveKit() {
   if (!lk.configured()) throw new AppError('Meetings aren’t set up yet — the LiveKit server address and keys are missing (LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET)', 503);
 }
 
-async function byCode(code) {
+// A short code is unique inside a workspace, not globally, so a signed-in caller
+// only ever finds a meeting in the workspace it is actually in. A caller with no
+// workspace context (a guest following their link) is matched on the code alone:
+// for a guest the link IS the credential, and guests never enter a workspace.
+async function byCode(code, req = null) {
+  const scope = req?.user?.workspaceId || null;
+  const vals = [String(code || '').toLowerCase()];
+  if (scope) vals.push(scope);
   const [[m]] = await pool.query(
-    `SELECT m.*, CONCAT(h.first_name, ' ', h.last_name) AS host_name, h.email AS host_email, p.name AS project_name, cc.company_name, t.ticket_number
-       FROM meetings m INNER JOIN users h ON h.id = m.host_id LEFT JOIN projects p ON p.id = m.project_id LEFT JOIN tickets t ON t.id = m.ticket_id LEFT JOIN client_companies cc ON cc.id = m.company_id
-      WHERE m.code = ?`, [String(code || '').toLowerCase()]);
+    `SELECT m.*, COALESCE(CONCAT(h.first_name, ' ', h.last_name), cp.display_name, '') AS host_name, COALESCE(h.email, cp.email) AS host_email, p.name AS project_name, cc.company_name, t.ticket_number
+       FROM meetings m LEFT JOIN users h ON h.id = m.host_id LEFT JOIN connect_principals cp ON cp.id = m.host_id LEFT JOIN projects p ON p.id = m.project_id LEFT JOIN tickets t ON t.id = m.ticket_id LEFT JOIN client_companies cc ON cc.id = m.company_id
+      WHERE m.code = ?${scope ? ' AND m.workspace_id = ?' : ''}`, vals);
   if (!m) throw new AppError('Meeting not found — check the link', 404);
   return m;
 }
+
+// Every LiveKit room belongs to exactly one workspace and one meeting, so the
+// same meeting id can never open a room in another workspace.
+const roomOf = (m) => roomFor(m.workspace_id, m.id);
 
 // The person's role in this meeting (null = not invited)
 async function roleOf(m, userId) {
@@ -133,7 +146,7 @@ async function saveResponse(m, inv, response, personName) {
   const [[host]] = await pool.query('SELECT id, email, first_name, role FROM users WHERE id = ?', [m.host_id]);
   if (!host) return true;
   const base = ['client_admin', 'client_user'].includes(host.role) ? '/portal/chat' : host.role === 'intern' ? '/intern/chat' : '/chat';
-  notify.createNotification({ userId: host.id, type: 'meeting', title: `${personName} ${RESPONSE_WORD[response]}: ${m.title}`, message: when, link: `${base}?tab=meetings&meet=${m.code}`, entityType: 'meeting', entityId: null });
+  notify.createNotification({ workspaceId: m.workspace_id, userId: host.id, type: 'meeting', title: `${personName} ${RESPONSE_WORD[response]}: ${m.title}`, message: when, link: `${base}?tab=meetings&meet=${m.code}`, entityType: 'meeting', entityId: null });
   require('../services/mailTemplate').send('meeting.response', host.email, { first_name: host.first_name, person: personName, answer: RESPONSE_WORD[response], title: m.title, when }, { url: `${base}?tab=meetings&meet=${m.code}` }).catch(() => {});
   return true;
 }
@@ -141,7 +154,7 @@ async function rsvpOf(token) {
   let t;
   try { t = require('jsonwebtoken').verify(String(token || ''), process.env.JWT_ACCESS_SECRET); } catch { throw new AppError('This link has expired — ask the organiser to send the invitation again', 410); }
   if (t.k !== 'mrsvp') throw new AppError('This link doesn’t work', 400);
-  const [[m]] = await pool.query("SELECT m.*, CONCAT(h.first_name, ' ', h.last_name) AS host_name FROM meetings m INNER JOIN users h ON h.id = m.host_id WHERE m.id = ?", [t.m]);
+  const [[m]] = await pool.query("SELECT m.*, COALESCE(CONCAT(h.first_name, ' ', h.last_name), cp.display_name, '') AS host_name FROM meetings m LEFT JOIN users h ON h.id = m.host_id LEFT JOIN connect_principals cp ON cp.id = m.host_id WHERE m.id = ?", [t.m]);
   if (!m) throw new AppError('This meeting no longer exists', 404);
   const [[inv]] = await pool.query(
     `SELECT i.id, i.user_id, i.name, i.response, i.guest_token, i.email, u.first_name, u.last_name FROM meeting_invites i LEFT JOIN users u ON u.id = i.user_id
@@ -178,8 +191,7 @@ async function respond(req, res, next) {
   try {
     const response = String(req.body?.response || '');
     if (!ANSWERS.includes(response)) throw new AppError('Choose accept, maybe or decline', 400);
-    const [[m]] = await pool.query('SELECT * FROM meetings WHERE code = ?', [String(req.params.code || '').toLowerCase()]);
-    if (!m) throw new AppError('Meeting not found', 404);
+    const m = await byCode(req.params.code, req);
     stillOpen(m);
     const [[inv]] = await pool.query('SELECT id, user_id, response, role FROM meeting_invites WHERE meeting_id = ? AND user_id = ?', [m.id, req.user.userId]);
     if (!inv) throw new AppError('You’re not invited to this meeting', 403);
@@ -216,15 +228,16 @@ async function list(req, res, next) {
   try {
     const me = req.user.userId;
     const [rows] = await pool.query(
-      `SELECT DISTINCT m.*, CONCAT(h.first_name, ' ', h.last_name) AS host_name, i.role AS my_role, p.name AS project_name, cc.company_name, t.ticket_number,
+      `SELECT DISTINCT m.*, COALESCE(CONCAT(h.first_name, ' ', h.last_name), cp.display_name, '') AS host_name, i.role AS my_role, p.name AS project_name, cc.company_name, t.ticket_number,
               (m.status IN ('scheduled', 'live') AND (m.starts_at IS NULL OR m.starts_at + INTERVAL m.duration_min MINUTE > NOW() - INTERVAL 2 HOUR)) AS upcoming
-         FROM meetings m INNER JOIN users h ON h.id = m.host_id
+         FROM meetings m LEFT JOIN users h ON h.id = m.host_id LEFT JOIN connect_principals cp ON cp.id = m.host_id
          LEFT JOIN projects p ON p.id = m.project_id LEFT JOIN tickets t ON t.id = m.ticket_id LEFT JOIN client_companies cc ON cc.id = m.company_id
          LEFT JOIN meeting_invites i ON i.meeting_id = m.id AND i.user_id = ?
          LEFT JOIN chat_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = ? AND cm.left_at IS NULL
-        WHERE (m.host_id = ? OR i.id IS NOT NULL OR cm.user_id IS NOT NULL)
+        WHERE m.workspace_id = ?
+          AND (m.host_id = ? OR i.id IS NOT NULL OR cm.user_id IS NOT NULL)
           AND NOT (m.kind = 'instant' AND m.conversation_id IS NULL AND m.started_at IS NULL)   -- "New meeting" nobody entered
-        ORDER BY COALESCE(m.starts_at, m.created_at) DESC LIMIT 200`, [me, me, me]);
+        ORDER BY COALESCE(m.starts_at, m.created_at) DESC LIMIT 200`, [me, me, req.user.workspaceId, me]);
     const all = rows.map((m) => shape(m, { myRole: m.host_id === me ? 'host' : m.my_role || 'attendee', upcoming: !!m.upcoming }));
     res.json({ success: true, data: {
       configured: lk.configured(), canCreate: can(req, 'meetings.create'),
@@ -237,7 +250,7 @@ async function list(req, res, next) {
 // GET /meet/:code/details  — invitees (host / invited)
 async function details(req, res, next) {
   try {
-    const m = await byCode(req.params.code);
+    const m = await byCode(req.params.code, req);
     const role = await roleOf(m, req.user.userId);
     if (!role) throw new AppError('You’re not invited to this meeting', 403);
     const [inv] = await pool.query(
@@ -265,27 +278,29 @@ const mayDeleteRecordings = (req, m) => (m.host_id === req.user?.userId && can(r
 const needs = (req, key, msg) => { if (!can(req, key)) throw new AppError(msg, 403); };
 
 // Create (used by POST /meet, "meet now" and recruitment interviews)
-async function createMeeting({ host, title, description, startsAt, durationMin = 30, kind = 'scheduled', conversationId = null, interviewId = null, projectId = null, ticketId = null, companyId = null, invitees = [], guests = [], allowGuests = true, waitingRoom = true, sendInvites = true, timezone = mt.DEFAULT_TZ, recurrence = null, remindMin = null, audioOnly = false }) {
-  if (remindMin === null || remindMin === undefined) remindMin = (await reminderSettings()).remindMin;
+async function createMeeting({ host, title, description, startsAt, durationMin = 30, kind = 'scheduled', conversationId = null, interviewId = null, projectId = null, ticketId = null, companyId = null, invitees = [], guests = [], allowGuests = true, waitingRoom = true, sendInvites = true, timezone = mt.DEFAULT_TZ, recurrence = null, remindMin = null, audioOnly = false, workspaceId = LEGACY_WORKSPACE_ID }) {
+  if (remindMin === null || remindMin === undefined) remindMin = (await reminderSettings(workspaceId)).remindMin;
   const id = uuidv4();
   let code;
+  // The short code identifies a guest's link on its own, so it must not repeat
+  // anywhere in the deployment (see sql/migrations/004).
   for (let i = 0; i < 5; i++) {
     code = newCode();
     const [[dup]] = await pool.query('SELECT id FROM meetings WHERE code = ?', [code]);
     if (!dup) break;
   }
   await pool.query(
-    `INSERT INTO meetings (id, code, title, description, host_id, kind, conversation_id, interview_id, project_id, company_id, ticket_id, starts_at, duration_min, timezone, recurrence, remind_min, audio_only, allow_guests, waiting_room, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [id, code, title, description || null, host.id, kind, conversationId, interviewId, projectId, companyId, ticketId, startsAt ? toDb(startsAt) : null, durationMin,
+    `INSERT INTO meetings (id, workspace_id, code, title, description, host_id, kind, conversation_id, interview_id, project_id, company_id, ticket_id, starts_at, duration_min, timezone, recurrence, remind_min, audio_only, allow_guests, waiting_room, status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [id, workspaceId, code, title, description || null, host.id, kind, conversationId, interviewId, projectId, companyId, ticketId, startsAt ? toDb(startsAt) : null, durationMin,
       mt.zone(timezone), startsAt && recurrence ? JSON.stringify(recurrence) : null, remindMin, audioOnly ? 1 : 0, allowGuests ? 1 : 0, waitingRoom ? 1 : 0, kind === 'instant' && conversationId ? 'live' : 'scheduled']);
   await pool.query("INSERT INTO meeting_invites (id, meeting_id, user_id, role, response) VALUES (?, ?, ?, 'host', 'yes')", [uuidv4(), id, host.id]);
-  const m = await byCode(code);
+  const m = await byCode(code, { user: { workspaceId } });
   for (const u of invitees) {
     await pool.query("INSERT IGNORE INTO meeting_invites (id, meeting_id, user_id, role) VALUES (?, ?, ?, ?)", [uuidv4(), id, u.id, u.role === 'cohost' ? 'cohost' : 'attendee']);
     if (sendInvites) {
       const base = u.kind === 'staff' ? (u.role === 'intern' ? '/intern/chat' : '/chat') : '/portal/chat';
-      notify.createNotification({ userId: u.id, type: 'meeting', title: `${host.name} invited you: ${title}`, message: startsAt ? `${mt.when(startsAt, timezone, false)}${recurrence ? ' · repeats' : ''}` : 'Now', link: `${base}?tab=meetings&meet=${code}`, entityType: 'meeting', entityId: null });
+      notify.createNotification({ workspaceId: m.workspace_id, userId: u.id, type: 'meeting', title: `${host.name} invited you: ${title}`, message: startsAt ? `${mt.when(startsAt, timezone, false)}${recurrence ? ' · repeats' : ''}` : 'Now', link: `${base}?tab=meetings&meet=${code}`, entityType: 'meeting', entityId: null });
       if (u.email) await invite(m, { to: u.email, name: u.first_name || u.name, startsAt });
     }
   }
@@ -344,35 +359,43 @@ async function linksFrom(req) {
 // POST /meet { title, description, startsAt, durationMin, invitees[], cohosts[], guests[{email,name}], allowGuests, waitingRoom, projectId?, ticketId? }
 const REMIND_MAX = 24 * 60;   // up to a day ahead; 0 = no reminder
 
-// ── Settings → Meetings: "Starting soon" reminders ──
+// ── Settings → Meetings: "Starting soon" reminders, one set per workspace ──
 const REMIND_DEFAULTS = { remindMin: 5, remindEmail: true, remindNotify: true, remindHost: true };
-let remindCache = null; let remindCacheAt = 0;
-async function reminderSettings() {
-  if (remindCache && Date.now() - remindCacheAt < 30000) return remindCache;
+const remindCache = new Map();   // workspaceId → { at, value }
+async function reminderSettings(workspaceId) {
+  if (!workspaceId) return { ...REMIND_DEFAULTS };
+  const hit = remindCache.get(workspaceId);
+  if (hit && Date.now() - hit.at < 30000) return hit.value;
+  let value;
   try {
-    const [[r]] = await pool.query('SELECT * FROM meeting_settings WHERE id = 1');
-    remindCache = r ? { remindMin: Number(r.remind_min), remindEmail: !!r.remind_email, remindNotify: !!r.remind_notify, remindHost: !!r.remind_host } : { ...REMIND_DEFAULTS };
-  } catch { remindCache = { ...REMIND_DEFAULTS }; }   // before the migration
-  remindCacheAt = Date.now();
-  return remindCache;
+    const r = await workspaceSvc.meetingSettings(workspaceId);
+    value = r
+      ? { remindMin: Number(r.remind_min), remindEmail: !!r.remind_email, remindNotify: !!r.remind_notify, remindHost: !!r.remind_host }
+      : { ...REMIND_DEFAULTS };
+  } catch { value = { ...REMIND_DEFAULTS }; }
+  remindCache.set(workspaceId, { at: Date.now(), value });
+  return value;
 }
+const canEditMeetingSettings = (req) => can(req, 'settings.edit') || req.user?.workspaceRole === 'WORKSPACE_ADMIN';
 // GET /meet/settings  — everyone (the schedule form starts with the default)
 async function getSettings(req, res, next) {
-  try { res.json({ success: true, data: { ...(await reminderSettings()), canEdit: can(req, 'settings.edit') } }); } catch (err) { next(err); }
+  try {
+    res.json({ success: true, data: { ...(await reminderSettings(req.user.workspaceId)), canEdit: canEditMeetingSettings(req) } });
+  } catch (err) { next(err); }
 }
 // PUT /meet/settings { remindMin, remindEmail, remindNotify, remindHost }
 async function saveSettings(req, res, next) {
   try {
-    if (!can(req, 'settings.edit')) throw new AppError('You can’t change meeting settings', 403);
+    if (!canEditMeetingSettings(req)) throw new AppError('You can’t change meeting settings', 403);
     const b = req.body || {};
     const min = Number(b.remindMin);
     if (!Number.isInteger(min) || min < 0 || min > REMIND_MAX) throw new AppError(`Reminder: 0 to ${REMIND_MAX} minutes`, 400);
-    await pool.query(
-      `INSERT INTO meeting_settings (id, remind_min, remind_email, remind_notify, remind_host, updated_by) VALUES (1, ?, ?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE remind_min = VALUES(remind_min), remind_email = VALUES(remind_email), remind_notify = VALUES(remind_notify), remind_host = VALUES(remind_host), updated_by = VALUES(updated_by)`,
-      [min, b.remindEmail !== false ? 1 : 0, b.remindNotify !== false ? 1 : 0, b.remindHost !== false ? 1 : 0, req.user.userId]);
-    remindCache = null;
-    res.json({ success: true, data: await reminderSettings() });
+    await workspaceSvc.saveMeetingSettings(req.user.workspaceId, {
+      remindMin: min, remindEmail: b.remindEmail !== false, remindNotify: b.remindNotify !== false,
+      remindHost: b.remindHost !== false, updatedBy: req.user.userId,
+    });
+    remindCache.delete(req.user.workspaceId);
+    res.json({ success: true, data: await reminderSettings(req.user.workspaceId) });
   } catch (err) { next(err); }
 }
 // time zone, repeat, reminder, audio only, emails — from the schedule form
@@ -406,7 +429,7 @@ async function create(req, res, next) {
     let conv = null;
     if (req.body?.conversationId) {
       const [[c]] = await pool.query(
-        'SELECT c.id, c.kind, c.name FROM chat_conversations c INNER JOIN chat_members m ON m.conversation_id = c.id AND m.user_id = ? AND m.left_at IS NULL WHERE c.id = ?', [me.id, String(req.body.conversationId)]);
+        'SELECT c.id, c.kind, c.name FROM chat_conversations c INNER JOIN chat_members m ON m.conversation_id = c.id AND m.user_id = ? AND m.left_at IS NULL WHERE c.id = ? AND c.workspace_id = ?', [me.id, String(req.body.conversationId), req.user.workspaceId]);
       if (!c) throw new AppError('Chat not found', 404);
       conv = c;
     }
@@ -415,6 +438,7 @@ async function create(req, res, next) {
       host: me, title, description: clean(req.body?.description, 2000), startsAt, durationMin, kind: startsAt ? 'scheduled' : 'instant',
       projectId, ticketId, companyId, conversationId: conv?.id || null, invitees: users, guests, allowGuests: req.body?.allowGuests !== false, waitingRoom: req.body?.waitingRoom !== false,
       timezone: o.timezone, recurrence: o.recurrence || null, remindMin: o.remindMin, audioOnly: !!o.audioOnly, sendInvites: o.sendInvites,
+      workspaceId: req.user.workspaceId,
     });
     if (conv) await postToChat(conv.id, me, `${me.name} scheduled a meeting`, meeting.id);
     else if (startsAt) {
@@ -432,7 +456,7 @@ async function create(req, res, next) {
 //   on the spot (instant) becomes a scheduled meeting; a past one nobody joined just moves
 async function update(req, res, next) {
   try {
-    const m = await byCode(req.params.code);
+    const m = await byCode(req.params.code, req);
     const role = await roleOf(m, req.user.userId);
     if (!isHost(role)) throw new AppError('Only the host can change the meeting', 403);
     const reschedule = req.body?.reschedule === true && ['ended', 'cancelled'].includes(m.status);
@@ -473,7 +497,7 @@ async function update(req, res, next) {
     const startsAt = fromDb(fresh.starts_at);
     for (const u of users) {
       const [r] = await pool.query('INSERT IGNORE INTO meeting_invites (id, meeting_id, user_id, role) VALUES (?, ?, ?, ?)', [uuidv4(), m.id, u.id, u.role]);
-      if (r.affectedRows) { notify.createNotification({ userId: u.id, type: 'meeting', title: `${me.name} invited you: ${fresh.title}`, message: 'Allatone Connect meeting', link: `${baseOf(u)}?tab=meetings&meet=${m.code}`, entityType: 'meeting', entityId: null }); if (u.email && o.sendInvites) await invite(fresh, { to: u.email, name: u.first_name, startsAt }); }
+      if (r.affectedRows) { notify.createNotification({ workspaceId: m.workspace_id, userId: u.id, type: 'meeting', title: `${me.name} invited you: ${fresh.title}`, message: 'Allatone Connect meeting', link: `${baseOf(u)}?tab=meetings&meet=${m.code}`, entityType: 'meeting', entityId: null }); if (u.email && o.sendInvites) await invite(fresh, { to: u.email, name: u.first_name, startsAt }); }
     }
     for (const g of guests) {
       const [[dup]] = await pool.query('SELECT id FROM meeting_invites WHERE meeting_id = ? AND email = ?', [m.id, g.email]);
@@ -493,7 +517,7 @@ async function update(req, res, next) {
     if (moved) {   // tell everyone the new time
       const [inv] = await pool.query('SELECT i.user_id, i.email, i.name, i.guest_token, u.email AS user_email, u.first_name FROM meeting_invites i LEFT JOIN users u ON u.id = i.user_id WHERE i.meeting_id = ? AND i.role <> \'host\'', [m.id]);
       for (const i of inv) {
-        if (i.user_id) notify.createNotification({ userId: i.user_id, type: 'meeting', title: `${reschedule ? 'Rescheduled' : 'New time'}: ${fresh.title}`, message: mt.when(startsAt, fresh.timezone, false), link: `${baseOf(await chat.who(i.user_id))}?tab=meetings&meet=${m.code}`, entityType: 'meeting', entityId: null });
+        if (i.user_id) notify.createNotification({ workspaceId: m.workspace_id, userId: i.user_id, type: 'meeting', title: `${reschedule ? 'Rescheduled' : 'New time'}: ${fresh.title}`, message: mt.when(startsAt, fresh.timezone, false), link: `${baseOf(await chat.who(i.user_id))}?tab=meetings&meet=${m.code}`, entityType: 'meeting', entityId: null });
         const to = i.user_email || i.email;
         if (to) await invite(fresh, { to, name: i.first_name || i.name, token: i.guest_token, startsAt });
       }
@@ -505,14 +529,14 @@ async function update(req, res, next) {
 // DELETE /meet/:code  — cancel (everyone is told)
 async function cancel(req, res, next) {
   try {
-    const m = await byCode(req.params.code);
+    const m = await byCode(req.params.code, req);
     if (!isHost(await roleOf(m, req.user.userId))) throw new AppError('Only the host can cancel the meeting', 403);
     if (m.status === 'cancelled') return res.json({ success: true });
     await pool.query("UPDATE meetings SET status = 'cancelled' WHERE id = ?", [m.id]);
-    await lk.endRoom(m.id).catch(() => {});
+    await lk.endRoom(roomOf(m)).catch(() => {});
     const [inv] = await pool.query("SELECT i.user_id, i.email, i.name, u.email AS user_email, u.first_name FROM meeting_invites i LEFT JOIN users u ON u.id = i.user_id WHERE i.meeting_id = ? AND i.role <> 'host'", [m.id]);
     for (const i of inv) {
-      if (i.user_id) notify.createNotification({ userId: i.user_id, type: 'meeting', title: `Cancelled: ${m.title}`, message: `${m.host_name} cancelled the meeting`, link: '/chat?tab=meetings', entityType: 'meeting', entityId: null });
+      if (i.user_id) notify.createNotification({ workspaceId: m.workspace_id, userId: i.user_id, type: 'meeting', title: `Cancelled: ${m.title}`, message: `${m.host_name} cancelled the meeting`, link: '/chat?tab=meetings', entityType: 'meeting', entityId: null });
       const to = i.user_email || i.email;
       if (to && m.starts_at) await invite(m, { to, name: i.first_name || i.name, startsAt: fromDb(m.starts_at), cancelled: true });
     }
@@ -561,15 +585,15 @@ async function meetNow(req, res, next) {
     let conv = null;
     if (cid) {
       const [[c]] = await pool.query(
-        `SELECT c.id, c.kind, c.name FROM chat_conversations c INNER JOIN chat_members m ON m.conversation_id = c.id AND m.user_id = ? AND m.left_at IS NULL WHERE c.id = ?`, [me.id, cid]);
+        `SELECT c.id, c.kind, c.name FROM chat_conversations c INNER JOIN chat_members m ON m.conversation_id = c.id AND m.user_id = ? AND m.left_at IS NULL WHERE c.id = ? AND c.workspace_id = ?`, [me.id, cid, req.user.workspaceId]);
       if (!c) throw new AppError('Chat not found', 404);
       conv = c;
       // one live meeting per chat — join it instead
-      const [[running]] = await pool.query("SELECT code FROM meetings WHERE conversation_id = ? AND status = 'live' AND created_at > NOW() - INTERVAL 12 HOUR ORDER BY created_at DESC LIMIT 1", [c.id]);
+      const [[running]] = await pool.query("SELECT code FROM meetings WHERE conversation_id = ? AND workspace_id = ? AND status = 'live' AND created_at > NOW() - INTERVAL 12 HOUR ORDER BY created_at DESC LIMIT 1", [c.id, req.user.workspaceId]);
       if (running) return res.json({ success: true, data: { code: running.code, joined: true } });
     } else if (me.kind !== 'staff') throw new AppError('Start a meeting from a chat', 403);
     const title = conv ? (conv.kind === 'channel' ? `#${conv.name}` : conv.kind === 'direct' ? `${me.name}’s call` : conv.name || 'Meeting') : clean(req.body?.title, 200) || `${me.name}’s meeting`;
-    const { meeting } = await createMeeting({ host: me, title, kind: 'instant', conversationId: conv?.id || null, allowGuests: !conv, waitingRoom: true, sendInvites: false });
+    const { meeting } = await createMeeting({ host: me, title, kind: 'instant', conversationId: conv?.id || null, allowGuests: !conv, waitingRoom: true, sendInvites: false, workspaceId: req.user.workspaceId });
     if (conv) {
       const members = await postToChat(conv.id, me, `${me.name} started a meeting`, meeting.id);
       // quiet: a 1:1 call turning into a meeting — the people are rung instead (pull)
@@ -585,7 +609,7 @@ async function meetNow(req, res, next) {
 // GET /meet/:code  — what the join page shows
 async function info(req, res, next) {
   try {
-    const m = await byCode(req.params.code);
+    const m = await byCode(req.params.code, req);
     const role = req.user ? await roleOf(m, req.user.userId) : null;
     let guest = null;
     if (req.query.t) {
@@ -609,7 +633,7 @@ async function info(req, res, next) {
 const deviceOf = (req) => String(req.body?.device || '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 16) || crypto.randomBytes(4).toString('hex');
 const identityFor = (userId, req) => `${userId}~${deviceOf(req)}`;
 async function pass(m, { identity, name, role, guest }) {
-  return { token: await lk.token({ room: m.id, identity, name, role, guest }), url: lk.url(), role, meeting: { code: m.code, title: m.title, id: m.id } };
+  return { token: await lk.token({ room: roomOf(m), identity, name, role, guest }), url: lk.url(), role, meeting: { code: m.code, title: m.title, id: m.id } };
 }
 function checkOpen(m, role) {
   if (m.status === 'cancelled') throw new AppError('This meeting was cancelled', 410);
@@ -620,7 +644,7 @@ function checkOpen(m, role) {
 async function join(req, res, next) {
   try {
     requireLiveKit();
-    const m = await byCode(req.params.code);
+    const m = await byCode(req.params.code, req);
     const role = req.user ? await roleOf(m, req.user.userId) : null;
     checkOpen(m, role);
     if (role) {
@@ -649,7 +673,7 @@ async function knock(req, res, next) {
     if (Date.now() - r.at > 10 * 60000) { r.n = 0; r.at = Date.now(); }
     r.n += 1; knockRate.set(ip, r);
     if (r.n > 20) throw new AppError('Too many tries — wait a few minutes', 429);
-    const m = await byCode(req.params.code);
+    const m = await byCode(req.params.code, req);
     checkOpen(m, null);
     if (!m.allow_guests && !req.skipWaiting) throw new AppError('This meeting is for invited people only — ask the host for an invitation', 403);
     const name = clean(req.body?.name, 100);
@@ -664,7 +688,7 @@ async function knock(req, res, next) {
     const [hosts] = await pool.query("SELECT user_id FROM meeting_invites WHERE meeting_id = ? AND role IN ('host', 'cohost') AND user_id IS NOT NULL", [m.id]);
     live.emitToUsers(hosts.map((h) => h.user_id), 'meet:knock', { code: m.code, knockId: id, name, email: email || null });
     for (const h of hosts) {
-      notify.createNotification({ userId: h.user_id, type: 'chat', title: `${name} asked to join ${m.title}`, message: email || 'Waiting in the lobby', link: `/meet/${m.code}`, entityType: 'meeting_knock', entityId: null }).catch(() => {});
+      notify.createNotification({ workspaceId: m.workspace_id, userId: h.user_id, type: 'chat', title: `${name} asked to join ${m.title}`, message: email || 'Waiting in the lobby', link: `/meet/${m.code}`, entityType: 'meeting_knock', entityId: null }).catch(() => {});
     }
     res.status(202).json({ success: true, data: { knockId: id, secret, status } });
   } catch (err) { next(err); }
@@ -673,7 +697,7 @@ async function knock(req, res, next) {
 // GET /meet/:code/knock/:id?secret=  — the waiting guest asks "am I in?"
 async function knockStatus(req, res, next) {
   try {
-    const m = await byCode(req.params.code);
+    const m = await byCode(req.params.code, req);
     const [[k]] = await pool.query('SELECT * FROM meeting_knocks WHERE id = ? AND meeting_id = ?', [req.params.id, m.id]);
     if (!k || !crypto.timingSafeEqual(Buffer.from(String(req.query.secret || '').padEnd(43).slice(0, 43)), Buffer.from(k.secret))) throw new AppError('Request not found', 404);
     await pool.query('UPDATE meeting_knocks SET last_seen = NOW() WHERE id = ?', [k.id]);
@@ -686,7 +710,7 @@ async function knockStatus(req, res, next) {
 // HOST CONTROLS
 // ═══════════════════════════════════════════════════════════
 async function hostOnly(req) {
-  const m = await byCode(req.params.code);
+  const m = await byCode(req.params.code, req);
   const role = await roleOf(m, req.user.userId);
   if (!isHost(role)) throw new AppError('Only the host can do this', 403);
   return m;
@@ -716,7 +740,7 @@ async function decide(req, res, next) {
 async function muteSomeone(req, res, next) {
   try {
     const m = await hostOnly(req);
-    const ok = await lk.mute(m.id, String(req.body?.identity || ''));
+    const ok = await lk.mute(roomOf(m), String(req.body?.identity || ''));
     res.json({ success: true, message: ok ? 'Muted' : 'Their microphone is already off' });
   } catch (err) { next(new AppError('Couldn’t mute them', 502)); }
 }
@@ -730,7 +754,7 @@ async function muteSomeone(req, res, next) {
 async function pull(req, res, next) {
   try {
     requireLiveKit();
-    const m = await byCode(req.params.code);
+    const m = await byCode(req.params.code, req);
     if (['ended', 'cancelled'].includes(m.status)) throw new AppError('This meeting has ended', 410);
     const me = await chat.who(req.user.userId);
     if (me?.kind !== 'staff' || !(await roleOf(m, me.id))) throw new AppError('Only the Allatone team in this meeting can add people', 403);
@@ -761,14 +785,14 @@ async function pull(req, res, next) {
     live.emitToUsers(added.map((u) => u.id), 'meet:ring', { code: m.code, title: m.title, from: { id: me.id, name: me.name }, fromCall: !!req.body?.fromCall, conversationId: m.conversation_id || null });
     require('../services/pushService').ring(added.map((u) => u.id), { kind: 'meet', id: m.code, title: me.name, body: `is calling you into “${m.title || 'a meeting'}”`, link: `/meet/${m.code}` }).catch(() => {});
     for (const u of added) {
-      notify.createNotification({ userId: u.id, type: 'chat', title: `${me.name} is calling you into a meeting`, message: m.title, link: `/meet/${m.code}`, entityType: 'meeting', entityId: null }).catch(() => {});
+      notify.createNotification({ workspaceId: m.workspace_id, userId: u.id, type: 'chat', title: `${me.name} is calling you into a meeting`, message: m.title, link: `/meet/${m.code}`, entityType: 'meeting', entityId: null }).catch(() => {});
     }
     res.json({ success: true, message: `Calling ${added.map((u) => u.name.split(' ')[0]).join(', ')}…`, data: { added: added.map((u) => ({ id: u.id, name: u.name })) } });
   } catch (err) { next(err); }
 }
 async function ringAnswer(req, res, next) {
   try {
-    const m = await byCode(req.params.code);
+    const m = await byCode(req.params.code, req);
     const me = await chat.who(req.user.userId);
     const to = String(req.body?.fromId || '');
     if (to) live.emitToUsers([to], 'meet:ring:answer', { code: m.code, name: me?.name || 'Someone', accepted: !!req.body?.accepted, busy: !req.body?.accepted && !!req.body?.busy });
@@ -792,7 +816,8 @@ async function chatWho(req, m) {
   if (pass) {
     try {
       const p = await lk.verifyPass(pass);
-      if (p.room === m.id) {
+      // the pass must be for THIS meeting AND this workspace's room
+      if (p.room === roomOf(m)) {
         const guest = String(p.identity).startsWith('guest:');
         const id = guest ? p.identity : lk.uidOf(p.identity);   // chat is per person, not per device
         return { identity: id, name: p.name, userId: guest ? null : id };
@@ -816,12 +841,12 @@ async function chatLine(m, p, what) {
     if (!p?.identity || /^EG_/.test(p.identity) || Number(p.kind) === 3) return;
     const [ins] = await pool.query("INSERT INTO meeting_messages (created_at, meeting_id, sender_identity, body) VALUES ((UTC_TIMESTAMP(3) + INTERVAL 330 MINUTE), ?, 'system', ?)", [m.id, `${p.name || 'Someone'} ${what}`]);
     const [[row]] = await pool.query('SELECT * FROM meeting_messages WHERE id = ?', [ins.insertId]);
-    await lk.broadcast(m.id, 'allatone-chat', shapeMsg(row));
+    await lk.broadcast(roomOf(m), 'allatone-chat', shapeMsg(row));
   } catch (e) { /* the chat line is a nicety */ }
 }
 async function chatList(req, res, next) {
   try {
-    const m = await byCode(req.params.code);
+    const m = await byCode(req.params.code, req);
     const me = await chatWho(req, m);
     // private messages: only the two people see them
     const [rows] = await pool.query('SELECT * FROM meeting_messages WHERE meeting_id = ? AND (to_identity IS NULL OR to_identity = ? OR sender_identity = ?) ORDER BY id LIMIT 2000', [m.id, me.identity, me.identity]);
@@ -830,7 +855,7 @@ async function chatList(req, res, next) {
 }
 async function chatSend(req, res, next) {
   try {
-    const m = await byCode(req.params.code);
+    const m = await byCode(req.params.code, req);
     if (['ended', 'cancelled'].includes(m.status)) throw new AppError('This meeting has ended — its chat is read-only', 410);
     const me = await chatWho(req, m);
     const text = String(req.body?.text || '').replace(/\r\n/g, '\n').trim().slice(0, 4000);
@@ -854,14 +879,14 @@ async function chatSend(req, res, next) {
     const [[row]] = await pool.query('SELECT * FROM meeting_messages WHERE id = ?', [ins.insertId]);
     const msg = shapeMsg(row);
     // a private message reaches every device of both people
-    (to ? lk.identitiesFor(m.id, [to, me.identity]) : Promise.resolve(null))
-      .then((ids) => lk.broadcast(m.id, 'allatone-chat', msg, ids)).catch((e) => console.warn('meeting chat broadcast:', e.message));
+    (to ? lk.identitiesFor(roomOf(m), [to, me.identity]) : Promise.resolve(null))
+      .then((ids) => lk.broadcast(roomOf(m), 'allatone-chat', msg, ids)).catch((e) => console.warn('meeting chat broadcast:', e.message));
     res.status(201).json({ success: true, data: msg });
   } catch (err) { next(err); }
 }
 async function chatFile(req, res, next) {
   try {
-    const m = await byCode(req.params.code);
+    const m = await byCode(req.params.code, req);
     const [[r]] = await pool.query('SELECT * FROM meeting_messages WHERE id = ? AND meeting_id = ?', [req.params.id, m.id]);
     if (!r?.object_name) throw new AppError('File not found', 404);
     const me = await chatWho(req, m);
@@ -879,7 +904,7 @@ async function chatFile(req, res, next) {
 // POST /meet/:code/cohost { userId, on } · GET /meet/:code/cohosts
 async function cohost(req, res, next) {
   try {
-    const m = await byCode(req.params.code);
+    const m = await byCode(req.params.code, req);
     if ((await roleOf(m, req.user.userId)) !== 'host') throw new AppError('Only the host can choose co-hosts', 403);
     const target = lk.uidOf(req.body?.userId);   // a person, whichever device they're on
     if (!target || target === m.host_id) throw new AppError('Pick someone in the meeting', 400);
@@ -890,14 +915,14 @@ async function cohost(req, res, next) {
     const [[inv]] = await pool.query('SELECT id FROM meeting_invites WHERE meeting_id = ? AND user_id = ?', [m.id, target]);
     if (inv) await pool.query('UPDATE meeting_invites SET role = ? WHERE id = ?', [role, inv.id]);
     else await pool.query("INSERT INTO meeting_invites (id, meeting_id, user_id, role, response) VALUES (?, ?, ?, ?, 'yes')", [uuidv4(), m.id, target, role]);
-    await lk.setRole(m.id, target, role);
+    await lk.setRole(roomOf(m), target, role);
     live.emitToUsers([target], 'meet:role', { code: m.code, role });
     res.json({ success: true, message: on ? `${them.name} is now a co-host` : `${them.name} is no longer a co-host`, data: { userId: target, role } });
   } catch (err) { next(err); }
 }
 async function cohosts(req, res, next) {
   try {
-    const m = await byCode(req.params.code);
+    const m = await byCode(req.params.code, req);
     if (!(await roleOf(m, req.user.userId))) throw new AppError('Access denied', 403);
     const [rows] = await pool.query("SELECT user_id FROM meeting_invites WHERE meeting_id = ? AND role = 'cohost' AND user_id IS NOT NULL", [m.id]);
     res.json({ success: true, data: rows.map((r) => r.user_id) });
@@ -908,7 +933,7 @@ async function cohosts(req, res, next) {
 // PUT /meet/:code/agenda { items: [{ text, done }] }
 async function saveAgenda(req, res, next) {
   try {
-    const m = await byCode(req.params.code);
+    const m = await byCode(req.params.code, req);
     if (!(await notesAllowed(m, req.user.userId))) throw new AppError('The agenda is for the Allatone team in this meeting', 403);
     const items = (Array.isArray(req.body?.items) ? req.body.items : []).slice(0, 50)
       .map((i) => ({ text: clean(i?.text, 300), done: !!i?.done })).filter((i) => i.text);
@@ -940,7 +965,7 @@ async function guestLink(req, res, next) {
 async function inviteEmail(req, res, next) {
   try {
     needs(req, 'meetings.notify', 'Your role can’t invite outside guests — ask your administrator');
-    const m = await byCode(req.params.code);
+    const m = await byCode(req.params.code, req);
     if (['ended', 'cancelled'].includes(m.status)) throw new AppError('This meeting has ended', 410);
     const me = await chat.who(req.user.userId);
     if (me?.kind !== 'staff' || !(await roleOf(m, me.id))) throw new AppError('Only the Allatone team in this meeting can invite people', 403);
@@ -972,7 +997,7 @@ async function inviteEmail(req, res, next) {
 async function lowerHand(req, res, next) {
   try {
     const m = await hostOnly(req);
-    await lk.lowerHand(m.id, String(req.body?.identity || ''));
+    await lk.lowerHand(roomOf(m), String(req.body?.identity || ''));
     res.json({ success: true, message: 'Hand lowered' });
   } catch (err) { if (err.statusCode) return next(err); next(new AppError('Couldn’t lower their hand', 502)); }
 }
@@ -986,9 +1011,9 @@ async function removeSomeone(req, res, next) {
       await pool.query('UPDATE meeting_invites SET guest_token = NULL, response = \'no\' WHERE id = ? AND user_id IS NULL', [identity.slice(6)]);   // their link and email code stop working
     }
     // a person: every device they're in on (laptop + phone …); a guest: that one
-    const out = identity.startsWith('guest:') ? [identity] : await lk.identitiesFor(m.id, [lk.uidOf(identity)]);
+    const out = identity.startsWith('guest:') ? [identity] : await lk.identitiesFor(roomOf(m), [lk.uidOf(identity)]);
     let gone = 0; let last = null;
-    for (const id of new Set([identity, ...out])) { try { await lk.kick(m.id, id); gone++; } catch (e) { last = e; } }
+    for (const id of new Set([identity, ...out])) { try { await lk.kick(roomOf(m), id); gone++; } catch (e) { last = e; } }
     if (!gone && last) throw last;
     res.json({ success: true, message: 'Removed from the meeting' });
   } catch (err) { if (err.statusCode) return next(err); next(new AppError('Couldn’t remove them', 502)); }
@@ -996,9 +1021,11 @@ async function removeSomeone(req, res, next) {
 // POST /meet/:code/end
 async function endMeeting(req, res, next) {
   try {
-    needs(req, 'meetings.edit', 'Your role can’t end a meeting for everyone — it ends when the last person leaves');
+    // Look the meeting up inside the caller's workspace first, then check the role:
+    // a foreign meeting answers 404 like any other, not "you lack permission".
     const m = await hostOnly(req);
-    await lk.endRoom(m.id).catch(() => {});
+    needs(req, 'meetings.edit', 'Your role can’t end a meeting for everyone — it ends when the last person leaves');
+    await lk.endRoom(roomOf(m)).catch(() => {});
     await finishMeeting(m, { force: true });
     res.json({ success: true, message: 'Meeting ended for everyone' });
   } catch (err) { next(err); }
@@ -1023,7 +1050,7 @@ async function stopRecording(req, res, next) {
 // GET /meet/:code/recordings — anyone in the meeting
 async function listRecordings(req, res, next) {
   try {
-    const m = await byCode(req.params.code);
+    const m = await byCode(req.params.code, req);
     if (!(await roleOf(m, req.user.userId)) && !can(req, 'retention.view')) throw new AppError('You’re not invited to this meeting', 403);
     if (!can(req, 'meeting_recordings.view') && !can(req, 'retention.view')) throw new AppError('Your role can’t watch recordings', 403);
     res.json({ success: true, data: await recordings.list(m.id) });
@@ -1083,14 +1110,14 @@ async function notesPeople(m) {
 }
 async function getNotes(req, res, next) {
   try {
-    const m = await byCode(req.params.code);
+    const m = await byCode(req.params.code, req);
     if (!(await notesAllowed(m, req.user.userId))) throw new AppError('Meeting notes are for the Allatone team in this meeting', 403);
     res.json({ success: true, data: await notesFor(m) });
   } catch (err) { next(err); }
 }
 async function saveNotes(req, res, next) {
   try {
-    const m = await byCode(req.params.code);
+    const m = await byCode(req.params.code, req);
     if (!(await notesAllowed(m, req.user.userId))) throw new AppError('Meeting notes are for the Allatone team in this meeting', 403);
     const body = String(req.body?.body ?? '').replace(/\r\n/g, '\n');
     if (body.length > NOTES_MAX) throw new AppError('The notes are too long (100,000 characters at most)', 400);
@@ -1132,6 +1159,13 @@ async function finishMeeting(m, { force = false } = {}) {
   await recordings.stopAll(m);   // a recording still running is finished and saved to the bucket
   const [r] = await pool.query(force ? "UPDATE meetings SET status = 'ended', ended_at = NOW() WHERE id = ? AND status IN ('live', 'scheduled')"
     : "UPDATE meetings SET status = 'ended', ended_at = NOW() WHERE id = ? AND status = 'live'", [m.id]);
+  if (r.affectedRows) {
+    // externally linked meetings only; a UI meeting writes nothing here
+    const [[done]] = await pool.query('SELECT status, ended_at FROM meetings WHERE id = ?', [m.id]);
+    await require('../services/externalMeetingEvents').recordSafe({
+      meetingId: m.id, type: 'meeting.ended', status: done?.status, marker: String(done?.ended_at || 'ended'),
+    });
+  }
   await pool.query("UPDATE meeting_attendance SET left_at = NOW() WHERE meeting_id = ? AND left_at IS NULL", [m.id]);
   await workLog.logMeetingAll(m);   // everyone's day log: time in this meeting
   if (r.affectedRows) summaryToChat(m).catch((e) => console.warn('meeting summary:', e.message));
@@ -1150,12 +1184,23 @@ async function webhook(req, res) {
     let ev;
     try { ev = await lk.webhook(typeof req.body === 'string' ? req.body : req.body?.toString?.() || '', req.get('Authorization')); } catch (e) { e.signature = true; throw e; }
     if (String(ev.event).startsWith('egress_')) { await recordings.onEgress(ev.event, ev.egressInfo); return res.sendStatus(200); }
-    const roomId = ev.room?.name;
-    if (!roomId) return res.sendStatus(200);
-    const [[m]] = await pool.query('SELECT * FROM meetings WHERE id = ?', [roomId]);
+    // The room carries its workspace: w:<workspace>:m:<meeting id>.
+    const roomName = ev.room?.name;
+    if (!roomName) return res.sendStatus(200);
+    const room = parseRoom(roomName) || { meetingId: roomName, workspaceId: null };
+    const [[m]] = await pool.query('SELECT * FROM meetings WHERE id = ?', [room.meetingId]);
     if (!m) return res.sendStatus(200);
+    if (room.workspaceId && room.workspaceId !== m.workspace_id) return res.sendStatus(200);   // not this workspace's room
     // live from the room opening — unless that's well before a scheduled start (someone checking their camera)
-    if (ev.event === 'room_started') await pool.query(`UPDATE meetings SET status = IF(status = 'cancelled' OR (status = 'scheduled' AND starts_at > ${DB_NOW} + INTERVAL 15 MINUTE), status, 'live'), started_at = COALESCE(started_at, NOW()) WHERE id = ?`, [m.id]);
+    if (ev.event === 'room_started') {
+      await pool.query(`UPDATE meetings SET status = IF(status = 'cancelled' OR (status = 'scheduled' AND starts_at > ${DB_NOW} + INTERVAL 15 MINUTE), status, 'live'), started_at = COALESCE(started_at, NOW()) WHERE id = ?`, [m.id]);
+      const [[st]] = await pool.query('SELECT status, started_at FROM meetings WHERE id = ?', [m.id]);
+      if (st?.status === 'live') {
+        await require('../services/externalMeetingEvents').recordSafe({
+          meetingId: m.id, type: 'meeting.started', status: 'live', marker: String(st.started_at),
+        });
+      }
+    }
     if (ev.event === 'participant_joined' && ev.participant) {
       // a retried / reordered webhook never leaves two open rows for one person
       await pool.query('UPDATE meeting_attendance SET left_at = NOW() WHERE meeting_id = ? AND identity = ? AND left_at IS NULL', [m.id, ev.participant.identity]);
@@ -1196,7 +1241,7 @@ async function sweep() {
     `SELECT m.* FROM meetings m WHERE m.status = 'live' AND m.created_at < NOW() - INTERVAL 30 MINUTE
         AND NOT EXISTS (SELECT 1 FROM meeting_attendance a WHERE a.meeting_id = m.id AND (a.left_at IS NULL OR a.left_at > NOW() - INTERVAL 30 MINUTE))`);
   for (const m of stale) {
-    try { if (!(await lk.participants(m.id)).length) await finishMeeting(m); } catch { /* LiveKit unreachable — try next time */ }
+    try { if (!(await lk.participants(roomOf(m))).length) await finishMeeting(m); } catch { /* LiveKit unreachable — try next time */ }
   }
 }
 // Repeating meetings: once an occurrence is over (ended, or its time has
@@ -1226,10 +1271,10 @@ async function remind() {
     if (Date.now() - retryAt > 3 * 60000) { retryAt = Date.now(); recordings.retryPending().catch(() => {}); }
     const [due] = await pool.query(
       `SELECT m.* FROM meetings m WHERE m.status IN ('scheduled', 'live') AND m.reminded_at IS NULL AND m.remind_min > 0 AND m.starts_at BETWEEN ${DB_NOW} AND ${DB_NOW} + INTERVAL m.remind_min MINUTE`);
-    const set = due.length ? await reminderSettings() : null;
     for (const m of due) {
       const [claimed] = await pool.query('UPDATE meetings SET reminded_at = NOW() WHERE id = ? AND reminded_at IS NULL', [m.id]);
       if (!claimed.affectedRows) continue;
+      const set = await reminderSettings(m.workspace_id);   // each workspace has its own defaults
       await remindOne(m, set).catch((e) => console.warn('meeting reminder:', e.message));
     }
   } catch (e) { console.warn('meeting reminders:', e.message); }
@@ -1248,7 +1293,7 @@ async function remindOne(m, set) {
   if (set.remindNotify && users.length) {
     for (const p of users) {
       const base = ['client_admin', 'client_user'].includes(p.role) ? '/portal/chat' : p.role === 'intern' ? '/intern/chat' : '/chat';
-      notify.createNotification({ userId: p.user_id, type: 'meeting', title: `Starting soon: ${m.title}`, message: `At ${at} — join from Allatone Connect`, link: `${base}?tab=meetings&meet=${m.code}`, entityType: 'meeting', entityId: null });
+      notify.createNotification({ workspaceId: m.workspace_id, userId: p.user_id, type: 'meeting', title: `Starting soon: ${m.title}`, message: `At ${at} — join from Allatone Connect`, link: `${base}?tab=meetings&meet=${m.code}`, entityType: 'meeting', entityId: null });
     }
     live.emitToUsers(users.map((p) => p.user_id), 'meet:soon', { code: m.code, title: m.title, startsAt });
   }
@@ -1313,7 +1358,7 @@ async function guestStart(req, res, next) {
     if (Date.now() - r.at > 10 * 60000) { r.n = 0; r.at = Date.now(); }
     r.n += 1; knockRate.set(ip, r);
     if (r.n > 20) throw new AppError('Too many tries — wait a few minutes', 429);
-    const m = await byCode(req.params.code);
+    const m = await byCode(req.params.code, req);
     checkOpen(m, null);
     const name = clean(req.body?.name, 100);
     const email = clean(req.body?.email, 255).toLowerCase();
@@ -1343,7 +1388,7 @@ async function guestStart(req, res, next) {
 async function guestVerify(req, res, next) {
   try {
     requireLiveKit();
-    const m = await byCode(req.params.code);
+    const m = await byCode(req.params.code, req);
     checkOpen(m, null);
     const [[row]] = await pool.query('SELECT *, expires_at < NOW() AS expired FROM meeting_email_codes WHERE id = ? AND meeting_id = ?', [String(req.body?.requestId || ''), m.id]);
     if (!row || row.used_at) throw new AppError('Ask for a new code', 400);
@@ -1455,8 +1500,8 @@ async function forItem(req, res, next) {
     }
     const staffSee = (me.kind === 'staff' && me.role !== 'intern') || col === 'conversation_id';   // everyone in the chat sees its meetings
     const [rows] = await pool.query(
-      `SELECT m.*, CONCAT(h.first_name, ' ', h.last_name) AS host_name, p.name AS project_name, cc.company_name, t.ticket_number, i.role AS my_role
-         FROM meetings m INNER JOIN users h ON h.id = m.host_id LEFT JOIN projects p ON p.id = m.project_id LEFT JOIN tickets t ON t.id = m.ticket_id LEFT JOIN client_companies cc ON cc.id = m.company_id
+      `SELECT m.*, COALESCE(CONCAT(h.first_name, ' ', h.last_name), cp.display_name, '') AS host_name, p.name AS project_name, cc.company_name, t.ticket_number, i.role AS my_role
+         FROM meetings m LEFT JOIN users h ON h.id = m.host_id LEFT JOIN connect_principals cp ON cp.id = m.host_id LEFT JOIN projects p ON p.id = m.project_id LEFT JOIN tickets t ON t.id = m.ticket_id LEFT JOIN client_companies cc ON cc.id = m.company_id
          LEFT JOIN meeting_invites i ON i.meeting_id = m.id AND i.user_id = ?
         WHERE m.${col} = ? AND m.status <> 'cancelled' ${staffSee ? '' : 'AND (i.id IS NOT NULL OR m.host_id = ?)'}
         ORDER BY COALESCE(m.starts_at, m.created_at) DESC LIMIT 50`, staffSee ? [me.id, val] : [me.id, val, me.id]);
@@ -1471,8 +1516,8 @@ async function calendar(req, res, next) {
     const from = /^\d{4}-\d{2}-\d{2}$/.test(req.query.from || '') ? req.query.from : null;
     const to = /^\d{4}-\d{2}-\d{2}$/.test(req.query.to || '') ? req.query.to : null;
     const [rows] = await pool.query(
-      `SELECT DISTINCT m.*, CONCAT(h.first_name, ' ', h.last_name) AS host_name, p.name AS project_name, cc.company_name, t.ticket_number
-         FROM meetings m INNER JOIN users h ON h.id = m.host_id LEFT JOIN projects p ON p.id = m.project_id LEFT JOIN tickets t ON t.id = m.ticket_id LEFT JOIN client_companies cc ON cc.id = m.company_id
+      `SELECT DISTINCT m.*, COALESCE(CONCAT(h.first_name, ' ', h.last_name), cp.display_name, '') AS host_name, p.name AS project_name, cc.company_name, t.ticket_number
+         FROM meetings m LEFT JOIN users h ON h.id = m.host_id LEFT JOIN connect_principals cp ON cp.id = m.host_id LEFT JOIN projects p ON p.id = m.project_id LEFT JOIN tickets t ON t.id = m.ticket_id LEFT JOIN client_companies cc ON cc.id = m.company_id
          LEFT JOIN meeting_invites i ON i.meeting_id = m.id AND i.user_id = ?
         WHERE (m.host_id = ? OR i.id IS NOT NULL) AND m.starts_at IS NOT NULL AND m.status <> 'cancelled'
           ${from ? 'AND (m.starts_at >= ? OR m.recurrence IS NOT NULL)' : ''} ${to ? 'AND m.starts_at < DATE_ADD(?, INTERVAL 1 DAY)' : ''}

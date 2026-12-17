@@ -46,6 +46,55 @@ const fresh = () => directory.syncNow('integration').catch((e) => console.warn('
 
 router.get('/status', wrap(async (req, res) => ok(res, { directory: directory.status() })));
 
+router.post('/directory/snapshot', wrap(async (req, res) => {
+  const b = req.body || {};
+  const result = await require('../services/hrmsDirectoryReconcile').reconcileSnapshot({
+    sourceTenantId: b.sourceTenantId || b.source_tenant_id || b.sourceTenant,
+    records: Array.isArray(b.records) ? b.records : (Array.isArray(b.people) ? b.people : []),
+    hasMore: b.hasMore,
+    complete: b.complete,
+  });
+  ok(res, result);
+}));
+
+// ── CRM directory (Phase 3.4) ─────────────────────────────────────────
+// CRM-only. Source-system authority is enforced server-side in the service: a
+// caller-supplied sourceSystem can never switch this route to HRMS processing.
+// Nothing here grants access — the CRM handoff exchange remains the gate.
+router.post('/crm/directory/snapshot', wrap(async (req, res) => {
+  const b = req.body || {};
+  const result = await require('../services/crmDirectorySync').syncSnapshot({
+    sourceTenantId: b.sourceTenantId || b.source_tenant_id || b.sourceTenant,
+    syncId: b.syncId !== undefined ? b.syncId : b.sync_id,
+    batchId: b.batchId !== undefined ? b.batchId : b.batch_id,
+    records: b.records,
+    complete: b.complete,
+    hasMore: b.hasMore,
+    tenantStatus: b.tenantStatus !== undefined ? b.tenantStatus : b.tenant_status,
+    sourceSystem: b.sourceSystem !== undefined ? b.sourceSystem : b.source_system,
+    ip: req.ip,
+  });
+  ok(res, result);
+}));
+
+// Explicit trigger for the CRM directory export producer (Phase 3.7-E.8).
+router.post('/crm/directory/export-run', wrap(async (req, res) => {
+  const result = await require('../services/crmDirectoryExport').runCrmExport('manual');
+  ok(res, result);
+}));
+
+router.post('/organisation/suspended', wrap(async (req, res) => {
+  const b = req.body || {};
+  const result = await require('../services/hrmsDirectoryReconcile').suspendOrganisation(
+    b.sourceTenantId || b.source_tenant_id || b.sourceTenant);
+  ok(res, result);
+}));
+
+router.post('/handoff/replay-cleanup', wrap(async (req, res) => {
+  const n = await require('../services/hrmsDirectoryReconcile').cleanupExpiredReplayRecords();
+  ok(res, { deleted: n });
+}));
+
 router.post('/directory/changed', wrap(async (req, res) => {
   const off = Array.isArray(req.body?.signedOut) ? req.body.signedOut.map(String) : [];
   for (const id of off) {

@@ -1,0 +1,31 @@
+PASS  HRMS: login accepted  — /org/dashboard
+PASS  HRMS: Connect launch page shows launch button  — /org/connect-launch
+PASS  HRMS: exchange body has only {token}  — token
+PASS  HRMS: no Authorization header on exchange  — authorization header absent
+PASS  HRMS: reached authenticated Connect workspace  — http://host/chatapp
+PASS  HRMS->Connect: token not in URL  — http://host/chatapp
+PASS  HRMS->Connect: no auth token in localStorage/sessionStorage  — 0 local / 0 session keys
+PASS  HRMS->Connect: auth cookies are httpOnly  — SESSION:httpOnly=true,access_token:httpOnly=true,refresh_token:httpOnly=true
+PASS  HRMS->Connect: /api/auth/me returns 200  — status=200 email=verify-member@local.test
+PASS  CRM: login accepted  — /dashboard
+PASS  CRM: Connect status page renders  — 3580 chars
+PASS  CRM: status page lists integration checks  — handoff/directory/identity text present
+PASS  CRM: launch button present  — button[title="Open Allatone Connect"]
+PASS  CRM: reached authenticated Connect workspace  — http://host/chatapp
+PASS  CRM->Connect: token not in URL  — http://host/chatapp
+PASS  CRM->Connect: no auth token in localStorage/sessionStorage  — 0 local / 0 session keys
+PASS  CRM->Connect: auth cookies are httpOnly  — refresh_token:httpOnly=true,access_token:httpOnly=true,refresh_token:httpOnly=true
+PASS  CRM->Connect: /api/auth/me returns 200  — status=200 email=verify-crm-verified@local.test
+PASS  Isolation: HRMS and CRM Connect identities differ  — hrms=verify-member@local.test crm=verify-crm-verified@local.test
+PASS  Connect: standalone login reaches workspace  — http://host/chatapp
+PASS  Connect standalone: token not in URL  — http://host/chatapp
+PASS  Connect standalone: no auth token in localStorage/sessionStorage  — 0 local / 0 session keys
+PASS  Connect standalone: auth cookies are httpOnly  — access_token:httpOnly=true,refresh_token:httpOnly=true
+PASS  Connect admin: /admin/crm opens for platform admin  — 1995 chars
+PASS  Connect admin: shows CRM admin content  — CRM admin labels present
+PASS  Denial: non-admin cannot use Connect CRM admin  — page="Back to Connect Platform administration only  CRM integratio" api=403
+PASS  Mobile: Connect workspace fits 390px  — horizontal overflow=0px
+PASS  Mobile: Connect CRM admin fits 390px  — horizontal overflow=0px
+PASS  Mobile: CRM Connect status page fits 390px  — horizontal overflow=0px
+
+TOTAL 29  PASS 29  FAIL 0

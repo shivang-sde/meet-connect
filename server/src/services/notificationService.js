@@ -14,6 +14,7 @@
 const { v4: uuidv4 } = require('uuid');
 const { pool } = require('../config/db');
 const hrms = require('./hrms');
+const { LEGACY_WORKSPACE_ID } = require('../config/workspace');
 
 const PUBLIC = () => String(process.env.CONNECT_PUBLIC_URL || 'https://connect.allatone.in').replace(/\/$/, '');
 // HRMS's chat links (/chat?…) are /chatapp here
@@ -27,12 +28,15 @@ function changed(userIds) {
   try { require('./chatRealtime').emitToUsers([...new Set(userIds.filter(Boolean))], 'notify:changed', {}); } catch { /* realtime not up (scripts, tests) */ }
 }
 
-async function createNotification({ userId, type, title, message, link, entityType, entityId, push = true }) {
+// `workspaceId` decides which workspace's Activity the notification belongs to.
+// Callers that know the meeting / chat pass its workspace; integration paths
+// that have no workspace yet fall back to the legacy workspace.
+async function createNotification({ userId, workspaceId = null, type, title, message, link, entityType, entityId, push = true }) {
   try {
     if (!userId) return;
     await pool.execute(
-      'INSERT INTO notifications (id, user_id, type, title, message, link, entity_type, entity_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      [uuidv4(), userId, type, String(title || '').slice(0, 300), message || null, link || null, entityType || null, entityId || null]);
+      'INSERT INTO notifications (id, workspace_id, user_id, type, title, message, link, entity_type, entity_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [uuidv4(), workspaceId || LEGACY_WORKSPACE_ID, userId, type, String(title || '').slice(0, 300), message || null, link || null, entityType || null, entityId || null]);
     changed([userId]);
     const out = { userId, type, title, message: message || null, link: connectLink(link), entityType: entityType || null, entityId: entityId || null };
     if (type === 'chat') { if (push) hrms.push({ kind: 'notify', userId, title, body: message, link: out.link, type }); return; }

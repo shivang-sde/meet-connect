@@ -1,0 +1,28 @@
+HTTP/1.1 200 OK
+Content-Security-Policy: default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' https: 'unsafe-inline';upgrade-insecure-requests
+Cross-Origin-Opener-Policy: same-origin
+Cross-Origin-Resource-Policy: same-origin
+Origin-Agent-Cluster: ?1
+Referrer-Policy: no-referrer
+Strict-Transport-Security: max-age=15552000; includeSubDomains
+X-Content-Type-Options: nosniff
+X-DNS-Prefetch-Control: off
+X-Download-Options: noopen
+X-Frame-Options: SAMEORIGIN
+X-Permitted-Cross-Domain-Policies: none
+X-XSS-Protection: 0
+Access-Control-Allow-Origin: http://localhost:5190
+Vary: Origin
+Access-Control-Allow-Credentials: true
+Access-Control-Expose-Headers: Content-Disposition
+X-Correlation-Id: fb71bdeb-e5d6-4578-9e33-e5b3649c5daf
+Set-Cookie: access_token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiJmZGU0NmMxNi1kOGNlLTRlZDgtOTYzYi0yY2U2ZjQ4NTI2OGYiLCJlbWFpbCI6InZlcmlmeS1tZW1iZXJAbG9jYWwudGVzdCIsInJvbGUiOiJtZW1iZXIiLCJmaXJzdF9uYW1lIjoiIiwibGFzdF9uYW1lIjoiIiwid3MiOiJmNDgzNTlkMi01YzkxLTQyMmMtOGI4OS1jMjYzZGQyZjNmNGMiLCJzaWQiOiJlZDAwNDFmYS1hYmRhLTQwYTUtYmU2Mi1lZmI2ZGViYjQxNTUiLCJpYXQiOjE3OTcxODczNzksImV4cCI6MTc5NzQ0NjU3OX0.70lzgkgLVmKah7JFbCvH7Z4KEcrtEbw290-hyl876nI; Max-Age=259200; Path=/; Expires=Wed, 16 Dec 2026 18:42:59 GMT; HttpOnly; SameSite=Strict
+Set-Cookie: refresh_token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiJmZGU0NmMxNi1kOGNlLTRlZDgtOTYzYi0yY2U2ZjQ4NTI2OGYiLCJzZXNzaW9uSWQiOiJlZDAwNDFmYS1hYmRhLTQwYTUtYmU2Mi1lZmI2ZGViYjQxNTUiLCJqdGkiOiI5NGU4MDdiZi1jNjljLTRjYjMtODRiNy1lYTFhNjRjNjQ2MDkiLCJpYXQiOjE3OTcxODczNzksImV4cCI6MTc5OTc3OTM3OX0.P_fJeDD2AYKZiAk3B3HKXqqXIen04w8twzyc-3jbhjI; Max-Age=2592000; Path=/; Expires=Tue, 12 Jan 2027 18:42:59 GMT; HttpOnly; SameSite=Strict
+Content-Type: application/json; charset=utf-8
+Content-Length: 1186
+ETag: W/"4a2-8F8+Pt7dIxlFANywm+iT598pbUY"
+Date: Sun, 13 Dec 2026 18:42:59 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"success":true,"data":{"principalId":"fde46c16-d8ce-4ed8-963b-2ce6f485268f","workspaceId":"f48359d2-5c91-422c-8b89-c263dd2f3f4c","role":"MEMBER","sessionToken":"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiJmZGU0NmMxNi1kOGNlLTRlZDgtOTYzYi0yY2U2ZjQ4NTI2OGYiLCJzZXNzaW9uSWQiOiJlZDAwNDFmYS1hYmRhLTQwYTUtYmU2Mi1lZmI2ZGViYjQxNTUiLCJqdGkiOiI5NGU4MDdiZi1jNjljLTRjYjMtODRiNy1lYTFhNjRjNjQ2MDkiLCJpYXQiOjE3OTcxODczNzksImV4cCI6MTc5OTc3OTM3OX0.P_fJeDD2AYKZiAk3B3HKXqqXIen04w8twzyc-3jbhjI","expiresInSeconds":1800,"user":{"id":"fde46c16-d8ce-4ed8-963b-2ce6f485268f","email":"verify-member@local.test","firstName":"Verify","middleName":"","lastName":"Member","role":"member","ownRole":"member","roleId":null,"roleName":"Connect member","permissions":["meetings.create","meetings.edit","meetings.notify","meeting_recordings.view","meeting_recordings.create"],"entityType":null,"startPage":null,"isPlatformAdmin":false,"independent":true,"workspace":{"id":"f48359d2-5c91-422c-8b89-c263dd2f3f4c","name":"Verify Workspace","role":"MEMBER"},"workspaces":[{"id":"f48359d2-5c91-422c-8b89-c263dd2f3f4c","name":"Verify Workspace","role":"MEMBER"}],"needsWorkspaceSelection":false,"hasWorkspace":true}}}

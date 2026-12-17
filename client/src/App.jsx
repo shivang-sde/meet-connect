@@ -11,6 +11,7 @@ import { Routes, Route } from "react-router-dom";
 import Login from "./pages/Login";
 import MeetingResponse from "./pages/MeetingResponse";
 import ChatApp from "./chat/ChatApp";
+import CrmAdminPage from "./admin/CrmAdminPage";
 import ConnectElsewhere from "./chat/ConnectElsewhere";
 import ProtectedRoute from "./components/ProtectedRoute";
 import TabBadge from "./components/notifications/TabBadge";
@@ -48,6 +49,7 @@ export default function App() {
         <Route path="/meet/:code" element={<Suspense fallback={<div className="min-h-screen bg-slate-950" />}><MeetPage /></Suspense>} />
         <Route element={<ProtectedRoute />}>
           <Route path="/chatapp" element={<ChatApp />} />
+          <Route path="/admin/crm" element={<CrmAdminPage />} />
           <Route path="*" element={<ConnectElsewhere />} />
         </Route>
       </Routes>
