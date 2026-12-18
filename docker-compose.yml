@@ -53,6 +53,9 @@ services:
       LIVEKIT_URL: ${LIVEKIT_URL:-wss://meet.sellspark.in/livekit}
       # Internal Docker DNS name and API port; never send this to browsers.
       LIVEKIT_API_URL: http://livekit:7880
+      # Trusted source public keys mounted read-only; key ids come from .env.
+      HRMS_HANDOFF_CURRENT_PUBLIC_KEY_PATH: /run/secrets/hrms_hrms_public_key.pem
+      CRM_HANDOFF_CURRENT_PUBLIC_KEY_PATH: /run/secrets/crm_crm_public_key.pem
       # Recording needs Egress and OCI storage (separate phase). Keep false.
       RECORDINGS_ENABLED: "false"
       RECORDINGS_DIR: /recordings
@@ -64,6 +67,8 @@ services:
     volumes:
       - meeting_uploads:/app/uploads
       - meeting_recordings:/recordings
+      - /etc/sellspark-secrets/connect/hrms-public.pem:/run/secrets/hrms_hrms_public_key.pem:ro
+      - /etc/sellspark-secrets/connect/crm-public.pem:/run/secrets/crm_crm_public_key.pem:ro
     networks:
       - meeting_internal
     stop_grace_period: 20s

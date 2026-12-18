@@ -199,13 +199,37 @@ test('replayed jti rejected', async () => {
   assert.equal(res2.body.error, 'replayed_handoff');
 });
 
-test('unknown CRM source tenant rejected', async () => {
-  const token = signToken({ tenant: 'nonexistent-tenant' });
+test('unknown CRM source tenant is auto-provisioned for an eligible administrator', async () => {
+  const token = signToken({ tenant: 'nonexistent-tenant', extra: { role: 'ADMIN' } });
   const res = await h.request(h.app).post('/api/connect/exchange-crm-handoff')
     .set('X-Connect-Secret', process.env.CONNECT_SHARED_SECRET || 'test-connect-secret')
     .send({ token });
-  assert.equal(res.status, 403);
-  assert.equal(res.body.error, 'tenant_not_linked');
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.ok(res.body.data.workspaceId);
+});
+
+test('concurrent first launches create exactly one workspace', async () => {
+  const tenant = `concurrent-tenant-${crypto.randomUUID()}`;
+  const user = `concurrent-user-${crypto.randomUUID()}`;
+  const token1 = signToken({ sub: user, tenant, jti: crypto.randomUUID(), extra: { role: 'ADMIN' } });
+  const token2 = signToken({ sub: user, tenant, jti: crypto.randomUUID(), extra: { role: 'ADMIN' } });
+  const [res1, res2] = await Promise.all([
+    h.request(h.app).post('/api/connect/exchange-crm-handoff')
+      .set('X-Connect-Secret', process.env.CONNECT_SHARED_SECRET || 'test-connect-secret')
+      .send({ token: token1 }),
+    h.request(h.app).post('/api/connect/exchange-crm-handoff')
+      .set('X-Connect-Secret', process.env.CONNECT_SHARED_SECRET || 'test-connect-secret')
+      .send({ token: token2 }),
+  ]);
+  assert.equal(res1.status, 200, JSON.stringify(res1.body));
+  assert.equal(res2.status, 200, JSON.stringify(res2.body));
+  assert.equal(res1.body.data.workspaceId, res2.body.data.workspaceId);
+
+  const [[tenantRow]] = await h.pool.query(
+    "SELECT id FROM source_tenants WHERE source_system = 'CRM' AND source_tenant_id = ?", [tenant]);
+  const [[linkCount]] = await h.pool.query(
+    'SELECT COUNT(*) AS n FROM workspace_source_links WHERE source_tenant_id = ?', [tenantRow.id]);
+  assert.equal(Number(linkCount.n), 1);
 });
 
 test('unverified identity rejected', async () => {

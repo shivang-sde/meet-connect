@@ -87,6 +87,21 @@ function makeVerifyHandoffToken(opts) {
   };
 }
 
+function isAdminHandoff(payload, sourceSystem) {
+  // Bootstrap permission must come only from the trusted source application's
+  // signed role claim. Boolean convenience flags and missing claims never grant it.
+  const role = payload.role || payload.systemRole || payload.orgRole || payload.crmRole || payload.tenantRole || payload.roleName;
+  const roles = payload.roles || payload.authorities || payload.roleNames || payload.scopes;
+  const list = Array.isArray(roles) ? roles : (typeof roles === 'string' ? roles.split(/[\s,]+/) : []);
+  const candidates = [role, ...list].filter((v) => v !== null && v !== undefined).map((v) => String(v).toUpperCase());
+  if (candidates.length === 0) return false;
+  if (sourceSystem === 'HRMS') {
+    return candidates.some((r) => r === 'ORG_ADMIN' || r === 'SUPER_ADMIN' || r === 'ROLE_ORG_ADMIN' || r === 'ROLE_SUPER_ADMIN');
+  }
+  // CRM tenant administrator role, verified by the CRM backend before signing.
+  return candidates.some((r) => r === 'ADMIN' || r === 'TENANT_ADMIN' || r === 'ROLE_ADMIN');
+}
+
 function createExchangeHandler(opts) {
   const { issuer, audience, sourceSystem, keysModule } = opts;
   const verifyHandoffToken = makeVerifyHandoffToken({ issuer, audience, keysModule });
@@ -104,33 +119,33 @@ function createExchangeHandler(opts) {
       const tenant = String(payload.tenant).trim();
       const jti = String(payload.jti).trim();
 
-      const [[sourceTenant]] = await pool.query(
-        'SELECT id, source_system, source_tenant_id, status FROM source_tenants WHERE source_system = ? AND source_tenant_id = ?',
-        [sourceSystem, tenant]
-      );
-      if (!sourceTenant) {
-        throw new AppError('Your organisation is not linked to any Connect workspace.', 403, 'tenant_not_linked');
+      // A replayed handoff must not provision or create a session.
+      const [[replay]] = await pool.query('SELECT 1 AS ok FROM handoff_replay_records WHERE jti = ? LIMIT 1', [jti]);
+      if (replay) {
+        throw new AppError('This handoff token has already been used. Please log in again.', 401, 'replayed_handoff');
       }
 
-      const [[link]] = await pool.query(
-        'SELECT workspace_id FROM workspace_source_links WHERE source_tenant_id = ?',
-        [sourceTenant.id]
-      );
-      if (!link) {
-        throw new AppError('Your organisation is not linked to any Connect workspace.', 403, 'tenant_not_linked');
-      }
-      const workspaceId = link.workspace_id;
+      const isAdmin = isAdminHandoff(payload, sourceSystem);
+      const emailClaim = payload.email || payload.workEmail || payload.work_email || payload.upn || null;
+      const nameClaim = payload.name || payload.displayName || payload.display_name || payload.fullName || null;
 
-      const principalId = await (async () => {
-        const [[row]] = await pool.query(
-          `SELECT principal_id FROM external_identities
-            WHERE source_tenant_id = ? AND source_user_id = ? AND verification_status = 'verified'`,
-          [sourceTenant.id, sub]
-        );
-        return row ? row.principal_id : null;
-      })();
-      if (!principalId) {
-        throw new AppError('Your account is not verified for Connect. An administrator must complete the identity mapping.', 403, 'unverified_identity');
+      let workspaceId;
+      let principalId;
+      try {
+        const result = await workspaces.ensureHandoffWorkspace({
+          sourceSystem,
+          sourceTenantExternalId: tenant,
+          sub,
+          isAdmin,
+          email: emailClaim,
+          displayName: nameClaim,
+          ip: req.ip,
+        });
+        workspaceId = result.workspaceId;
+        principalId = result.principalId;
+      } catch (e) {
+        if (e instanceof AppError) throw e;
+        throw new AppError('Could not provision your Connect workspace.', 500, 'provisioning_failed');
       }
 
       const principal = await identity.get(principalId);

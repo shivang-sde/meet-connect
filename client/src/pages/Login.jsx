@@ -39,12 +39,16 @@ export default function Login() {
   // Several workspaces and no chosen one yet (D-9): the person must pick.
   const mine = user?.workspaces || [];
   const picking = isAuthenticated && user?.needsWorkspaceSelection && mine.length > 1 ? mine : null;
+  const isPlatformAdmin = !!user?.isPlatformAdmin;
 
   // Signed in with no workspace at all (D-9: zero active memberships → deny):
   // say so instead of bouncing to an app that will refuse every request.
-  const noWorkspace = isAuthenticated && !picking && !user?.workspace;
+  // A platform administrator may legitimately have no customer workspace.
+  const noWorkspace = isAuthenticated && !picking && !user?.workspace && !isPlatformAdmin;
 
-  if (!loading && isAuthenticated && !picking && !noWorkspace) return <Navigate to={afterLogin(location)} replace />;
+  if (!loading && isAuthenticated && !picking && !noWorkspace) {
+    return <Navigate to={isPlatformAdmin ? '/admin/crm' : afterLogin(location)} replace />;
+  }
 
   async function submit(e) {
     e.preventDefault();

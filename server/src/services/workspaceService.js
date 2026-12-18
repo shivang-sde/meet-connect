@@ -445,6 +445,165 @@ async function provision({ name, sources = [], members = [], actorPrincipalId = 
   return { workspace: await get(workspaceId), sources: await listSources(workspaceId), members: createdMembers };
 }
 
+// ── automatic handoff workspace provisioning ──
+// Ensures a Connect workspace exists for a source tenant the first time an
+// eligible organisation administrator completes a valid handoff. All writes
+// are keyed on the immutable (source_system, source_tenant_id) identity and
+// rely on database-level uniqueness; concurrent first launches resolve to a
+// single workspace.
+async function getSourceTenant(system, ext) {
+  const [[row]] = await pool.query(
+    'SELECT id, source_system, source_tenant_id, status FROM source_tenants WHERE source_system = ? AND source_tenant_id = ?',
+    [system, ext]);
+  return row || null;
+}
+
+async function getSourceLink(sourceTenantId) {
+  const [[row]] = await pool.query(
+    'SELECT workspace_id FROM workspace_source_links WHERE source_tenant_id = ?', [sourceTenantId]);
+  return row || null;
+}
+
+async function createWorkspaceAndLink(system, ext, sourceTenantId) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const existing = await getSourceLink(sourceTenantId);
+    if (existing) return existing.workspace_id;
+    const workspaceId = uuidv4();
+    const name = String(`${system} ${ext}`).trim().slice(0, 200) || 'Workspace';
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      await conn.execute(
+        'INSERT INTO connect_workspaces (id, name, status, is_legacy, created_by) VALUES (?, ?, ?, 0, ?)',
+        [workspaceId, name, 'active', null]);
+      await conn.execute(
+        'INSERT INTO workspace_source_links (id, workspace_id, source_tenant_id, linked_by) VALUES (?, ?, ?, ?)',
+        [uuidv4(), workspaceId, sourceTenantId, null]);
+      await conn.commit();
+      return workspaceId;
+    } catch (e) {
+      await conn.rollback().catch(() => {});
+      if (e && e.code === 'ER_DUP_ENTRY') {
+        const l = await getSourceLink(sourceTenantId);
+        if (l) return l.workspace_id;
+        continue;
+      }
+      throw e;
+    } finally {
+      conn.release();
+    }
+  }
+  throw new AppError('Could not provision a workspace for this organisation.', 500, 'provisioning_failed');
+}
+
+async function ensurePrincipalForSource(sourceTenantId, system, ext, sourceUserId, email, displayName) {
+  const [[idRow]] = await pool.query(
+    'SELECT id, principal_id, verification_status FROM external_identities WHERE source_tenant_id = ? AND source_user_id = ?',
+    [sourceTenantId, sourceUserId]);
+  if (idRow) {
+    if (idRow.verification_status !== 'verified') {
+      throw new AppError('Your account is not verified for Connect. An administrator must complete the identity mapping.', 403, 'unverified_identity');
+    }
+    const p = await identity.get(idRow.principal_id);
+    if (p) return p;
+  }
+
+  let addr = (email && String(email).includes('@'))
+    ? String(email).trim().toLowerCase()
+    : `${String(system).toLowerCase()}-${ext}-${sourceUserId}@connect.local`.toLowerCase();
+  addr = addr.replace(/[^a-z0-9@._-]/g, '-').slice(0, 255);
+  if (!addr.includes('@')) addr = `${addr}@connect.local`;
+
+  let principal = null;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      principal = await identity.create({ email: addr, displayName: displayName || sourceUserId, password: null, independent: false, isPlatformAdmin: false });
+      break;
+    } catch (e) {
+      if (e && e.statusCode === 409) {
+        addr = `${addr.split('@')[0]}-${uuidv4().slice(0, 8)}@${addr.split('@')[1] || 'connect.local'}`;
+        continue;
+      }
+      throw e;
+    }
+  }
+  if (!principal) throw new AppError('Could not create a Connect account for this user.', 500, 'provisioning_failed');
+  try { await identity.setStatus(principal.id, 'active'); } catch (e) { /* ignore */ }
+
+  try {
+    await pool.execute(
+      `INSERT INTO external_identities (id, source_tenant_id, source_user_id, principal_id, verification_status, verification_method, verified_at, verified_by)
+       VALUES (?, ?, ?, ?, 'verified', 'handoff', NOW(), NULL)`,
+      [uuidv4(), sourceTenantId, String(sourceUserId).slice(0, 191), principal.id]);
+  } catch (e) {
+    if (e && e.code === 'ER_DUP_ENTRY') {
+      const [[again]] = await pool.query(
+        'SELECT principal_id FROM external_identities WHERE source_tenant_id = ? AND source_user_id = ?',
+        [sourceTenantId, sourceUserId]);
+      if (again) return identity.get(again.principal_id);
+    }
+    throw e;
+  }
+  return identity.get(principal.id);
+}
+
+async function ensureHandoffWorkspace({ sourceSystem, sourceTenantExternalId, sub, isAdmin, email, displayName, ip }) {
+  const system = String(sourceSystem || '').toUpperCase();
+  if (!Object.values(SOURCE_SYSTEMS).includes(system)) {
+    throw new AppError('A source must be HRMS or CRM', 400);
+  }
+  const ext = String(sourceTenantExternalId || '').trim();
+  if (!ext) throw new AppError('Your organisation is not linked to any Connect workspace.', 403, 'tenant_not_linked');
+  const sourceUserId = String(sub || '').trim();
+  if (!sourceUserId) throw new AppError('Invalid subject claim.', 401, 'invalid_claims');
+
+  // 1. register or look up the immutable source tenant
+  let sourceTenant = await getSourceTenant(system, ext);
+  if (!sourceTenant) {
+    const id = uuidv4();
+    try {
+      await pool.execute(
+        'INSERT INTO source_tenants (id, source_system, source_tenant_id, status) VALUES (?, ?, ?, ?)',
+        [id, system, ext, 'active']);
+      sourceTenant = { id, source_system: system, source_tenant_id: ext, status: 'active' };
+    } catch (e) {
+      if (e && e.code === 'ER_DUP_ENTRY') {
+        sourceTenant = await getSourceTenant(system, ext);
+      } else {
+        throw e;
+      }
+    }
+  }
+  if (!sourceTenant) throw new AppError('Could not register your organisation.', 500, 'provisioning_failed');
+  if (sourceTenant.status !== 'active') {
+    throw new AppError('Your organisation is not active.', 403, 'tenant_not_linked');
+  }
+
+  // 2. look up or (for an eligible administrator) create the single workspace
+  let link = await getSourceLink(sourceTenant.id);
+  let workspaceId = link ? link.workspace_id : null;
+  if (!workspaceId) {
+    if (!isAdmin) {
+      throw new AppError('Your organisation is not linked to any Connect workspace.', 403, 'tenant_not_linked');
+    }
+    workspaceId = await createWorkspaceAndLink(system, ext, sourceTenant.id);
+  }
+
+  // 3. create or reuse the source identity and principal
+  const principal = await ensurePrincipalForSource(sourceTenant.id, system, ext, sourceUserId, email, displayName);
+
+  // 4. create or activate the membership (never platform admin)
+  const existingMembership = await membership(principal.id, workspaceId, { fresh: true });
+  const role = isAdmin ? WORKSPACE_ROLES.WORKSPACE_ADMIN : WORKSPACE_ROLES.MEMBER;
+  if (!existingMembership) {
+    await addMember({ workspaceId, principalId: principal.id, role, status: MEMBERSHIP_STATUS.ACTIVE, actorPrincipalId: null, ip });
+  } else if (existingMembership.status !== 'active') {
+    await updateMember({ workspaceId, principalId: principal.id, status: MEMBERSHIP_STATUS.ACTIVE, actorPrincipalId: null, ip });
+  }
+
+  return { workspaceId, principalId: principal.id };
+}
+
 // ── per-workspace meeting settings ──
 
 async function meetingSettings(workspaceId) {
@@ -467,5 +626,6 @@ module.exports = {
   membership, listForPrincipal, addMember, updateMember, revokeMember, listMembers, forget,
   listSources, linkSource, unlinkSource,
   registerCrmSourceTenant, linkCrmSourceTenant, unlinkCrmSourceTenant,
+  ensureHandoffWorkspace,
   meetingSettings, saveMeetingSettings,
 };
