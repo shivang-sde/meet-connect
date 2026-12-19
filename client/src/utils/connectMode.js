@@ -13,7 +13,7 @@ export const CONNECT_DESKTOP = typeof navigator !== 'undefined' && /AllatoneConn
 export const CONNECT_ONLY = true;
 
 // where Sellspark HRMS lives (VITE_HRMS_URL to name another)
-export const HRMS_URL = (import.meta.env.VITE_HRMS_URL || 'https://hrms.allatone.in').replace(/\/$/, '');
+export const HRMS_URL = (import.meta.env.VITE_HRMS_URL || 'https://hrms.sellspark.in').replace(/\/$/, '');
 
 // HRMS chat links (/chat?…, /portal/chat, /intern/chat) are the same chat here
 export const CHAT_PATH = /^\/(portal\/|intern\/)?chat\/?$/;

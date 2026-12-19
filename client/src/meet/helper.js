@@ -16,9 +16,23 @@ import { useSyncExternalStore } from 'react';
 import { HRMS_URL } from '../utils/connectMode';
 
 // the installers are published with Sellspark HRMS
-export const HELPER_DOWNLOAD = `${HRMS_URL}/downloads/SellsparkHelperSetup.exe`;
+const MEET_URL = 'https://meet.sellspark.in';
+export const HELPER_DOWNLOAD = `${MEET_URL}/downloads/SellsparkHelperSetup.exe`;
 // Sellspark for Windows — one install: the app, and take control (also for HRMS in a browser while it runs)
-export const DESKTOP_DOWNLOAD = `${HRMS_URL}/downloads/desktop/Sellspark-Setup.exe`;
+export const DESKTOP_DOWNLOAD = `${MEET_URL}/downloads/Sellspark-Connect-Setup.exe`;
+
+// Open an installer link only when the file really exists (not an HTML fallback).
+export async function openInstallerDownload(url) {
+  try {
+    const res = await fetch(url, { method: 'HEAD' });
+    const type = String(res.headers.get('content-type') || '').toLowerCase();
+    if (!res.ok || type.includes('text/html')) return false;
+  } catch {
+    return false;
+  }
+  window.open(url, '_blank', 'noopener');
+  return true;
+}
 const URL = 'ws://127.0.0.1:47310/';
 let ws = null;
 let hello = null;

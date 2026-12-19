@@ -123,25 +123,38 @@ async function addMember({ workspaceId, principalId, role = WORKSPACE_ROLES.MEMB
   if (!Object.values(MEMBERSHIP_STATUS).includes(status)) throw new AppError('Unknown membership status', 400);
   await requireWorkspace(workspaceId);
   const [[exists]] = await pool.query('SELECT id, status FROM workspace_memberships WHERE workspace_id = ? AND principal_id = ?', [workspaceId, principalId]);
+  let alreadyExisted = !!exists;
+  const updateExisting = () => pool.execute(
+    `UPDATE workspace_memberships
+        SET role = ?, status = ?, invited_by = ?, activated_at = IF(? = 'active', COALESCE(activated_at, NOW()), activated_at),
+            revoked_at = IF(? = 'revoked', NOW(), NULL)
+      WHERE workspace_id = ? AND principal_id = ?`,
+    [role, status, actorPrincipalId, status, status, workspaceId, principalId]);
   if (exists) {
     // One effective membership row per workspace: re-adding updates that row
     // instead of creating a second one.
-    await pool.execute(
-      `UPDATE workspace_memberships
-          SET role = ?, status = ?, invited_by = ?, activated_at = IF(? = 'active', COALESCE(activated_at, NOW()), activated_at),
-              revoked_at = IF(? = 'revoked', NOW(), NULL)
-        WHERE id = ?`,
-      [role, status, actorPrincipalId, status, status, exists.id]);
+    await updateExisting();
   } else {
-    await pool.execute(
-      `INSERT INTO workspace_memberships (id, workspace_id, principal_id, role, status, invited_by, activated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [uuidv4(), workspaceId, principalId, role, status, actorPrincipalId, status === 'active' ? new Date() : null]);
+    try {
+      await pool.execute(
+        `INSERT INTO workspace_memberships (id, workspace_id, principal_id, role, status, invited_by, activated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [uuidv4(), workspaceId, principalId, role, status, actorPrincipalId, status === 'active' ? new Date() : null]);
+    } catch (e) {
+      // Concurrent add: the other writer won the unique key. Apply the same
+      // update path instead of failing provisioning.
+      if (e && e.code === 'ER_DUP_ENTRY') {
+        alreadyExisted = true;
+        await updateExisting();
+      } else {
+        throw e;
+      }
+    }
   }
   forget(principalId, workspaceId);
   await audit.record({
     workspaceId, actorPrincipalId, action: 'membership.added', targetType: 'principal', targetId: principalId,
-    detail: { role, status, alreadyExisted: !!exists }, ip,
+    detail: { role, status, alreadyExisted }, ip,
   });
   if (status !== 'active') require('./chatRealtime').kickWorkspace(principalId, workspaceId);
   return membership(principalId, workspaceId, { fresh: true });
@@ -540,7 +553,13 @@ async function ensurePrincipalForSource(sourceTenantId, system, ext, sourceUserI
       const [[again]] = await pool.query(
         'SELECT principal_id FROM external_identities WHERE source_tenant_id = ? AND source_user_id = ?',
         [sourceTenantId, sourceUserId]);
-      if (again) return identity.get(again.principal_id);
+      if (again) {
+        // Lost a concurrent identity race: remove the unused principal we made.
+        if (principal && principal.id !== again.principal_id) {
+          await pool.execute('DELETE FROM connect_principals WHERE id = ?', [principal.id]).catch(() => {});
+        }
+        return identity.get(again.principal_id);
+      }
     }
     throw e;
   }

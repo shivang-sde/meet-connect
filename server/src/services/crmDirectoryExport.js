@@ -56,7 +56,12 @@ function mapRecord(r) {
   const sourceUserId = String(r.userId !== undefined ? r.userId : r.sourceUserId !== undefined ? r.sourceUserId : r.source_user_id);
   const sourceUpdatedAt = r.sourceUpdatedAt !== undefined ? r.sourceUpdatedAt
     : r.source_updated_at !== undefined ? r.source_updated_at : r.snapshotSnapshotAt;
-  return { sourceUserId, status, sourceUpdatedAt };
+  const email = r.email !== undefined ? r.email : null;
+  const displayName = r.displayName !== undefined ? r.displayName
+    : r.display_name !== undefined ? r.display_name : null;
+  const roleName = r.roleName !== undefined ? r.roleName
+    : r.role !== undefined ? r.role : (r.systemRole !== undefined ? r.systemRole : null);
+  return { sourceUserId, status, sourceUpdatedAt, email, displayName, roleName };
 }
 
 async function fetchPage(cfg, snapshotId, page) {

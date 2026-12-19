@@ -29,11 +29,28 @@
 const { v4: uuidv4 } = require('uuid');
 const { pool } = require('../config/db');
 const audit = require('./auditService');
+const identity = require('./identityService');
+const workspaces = require('./workspaceService');
+const sessions = require('./sessionService');
 const { AppError } = require('../middleware/errorHandler');
+const { WORKSPACE_ROLES } = require('../config/workspace');
 
 const SOURCE_SYSTEM = 'CRM';
 const LIFECYCLE = new Set(['active', 'inactive', 'deleted']);
 const MAX_ID = 191;
+
+// CRM tenant administrators become workspace admins; every other CRM role is an
+// ordinary workspace member with the baseline meeting/chat permissions.
+function mappedWorkspaceRole(roleName) {
+  const raw = String(roleName || '').trim().toUpperCase().replace(/^ROLE_/, '');
+  if (!raw) return null;
+  return raw === 'ADMIN' || raw === 'TENANT_ADMIN' ? WORKSPACE_ROLES.WORKSPACE_ADMIN : WORKSPACE_ROLES.MEMBER;
+}
+
+function syntheticEmail(sourceTenant, sourceUserId) {
+  const local = `crm-${sourceTenant.id}-${sourceUserId}`.toLowerCase().replace(/[^a-z0-9._-]/g, '-').slice(0, 200);
+  return `${local}@connect.local`;
+}
 
 const trimmed = (v) => String(v === null || v === undefined ? '' : v).trim();
 
@@ -107,6 +124,9 @@ function normalizeRecords(records) {
       sourceUserId,
       lifecycle: lifecycleOf(raw),
       sourceUpdatedAt: updatedAtOf(raw),
+      email: trimmed(raw.email !== undefined ? raw.email : raw.workEmail).slice(0, 255) || null,
+      displayName: trimmed(raw.displayName !== undefined ? raw.displayName : raw.display_name).slice(0, 200) || null,
+      roleName: trimmed(raw.roleName !== undefined ? raw.roleName : (raw.role !== undefined ? raw.role : raw.systemRole)).slice(0, 100) || null,
     };
 
     // Duplicate records inside one batch are deterministic: the last occurrence
@@ -165,8 +185,137 @@ function replayResult(row) {
   };
 }
 
+async function createPrincipalForRecord(sourceTenant, rec) {
+  const preferred = rec.email && String(rec.email).includes('@') ? String(rec.email).trim().toLowerCase() : null;
+  let addr = preferred || syntheticEmail(sourceTenant, rec.sourceUserId);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      return await identity.create({
+        email: addr,
+        displayName: rec.displayName || addr,
+        password: null,
+        independent: false,
+        isPlatformAdmin: false,
+      });
+    } catch (e) {
+      if (e && e.statusCode === 409) {
+        // Never merge by email: an existing address belongs to someone else.
+        const fallback = syntheticEmail(sourceTenant, rec.sourceUserId);
+        addr = attempt === 0 && fallback !== addr
+          ? fallback
+          : `${fallback.split('@')[0]}-${uuidv4().slice(0, 8)}@connect.local`;
+        continue;
+      }
+      throw e;
+    }
+  }
+  throw new AppError('Could not provision a Connect account for this CRM user.', 500, 'provisioning_failed');
+}
+
+async function ensureIdentityRow(sourceTenant, sourceUserId, principalId) {
+  const [[existing]] = await pool.query(
+    'SELECT id, principal_id, verification_status FROM external_identities WHERE source_tenant_id = ? AND source_user_id = ?',
+    [sourceTenant.id, sourceUserId]);
+  if (existing) return existing;
+  try {
+    await pool.execute(
+      `INSERT INTO external_identities (id, source_tenant_id, source_user_id, principal_id, verification_status, verification_method, verified_at, verified_by)
+       VALUES (?, ?, ?, ?, 'verified', 'crm_directory_sync', NOW(), NULL)`,
+      [uuidv4(), sourceTenant.id, sourceUserId.slice(0, 191), principalId]);
+    return { principal_id: principalId, verification_status: 'verified' };
+  } catch (e) {
+    if (e && e.code === 'ER_DUP_ENTRY') {
+      const [[again]] = await pool.query(
+        'SELECT id, principal_id, verification_status FROM external_identities WHERE source_tenant_id = ? AND source_user_id = ?',
+        [sourceTenant.id, sourceUserId]);
+      if (again) return again;
+    }
+    throw e;
+  }
+}
+
+async function suspendCrmPrincipal(principalId, workspaceId, reason) {
+  if (!principalId) return { suspended: false, revokedMembership: false };
+  let suspended = false;
+  try {
+    const p = await identity.get(principalId);
+    if (p && p.status !== 'suspended') {
+      await identity.setStatus(principalId, 'suspended');
+      suspended = true;
+    }
+  } catch (e) { /* already gone */ }
+  let revokedMembership = false;
+  if (workspaceId) {
+    try {
+      const m = await workspaces.membership(principalId, workspaceId, { fresh: true });
+      if (m && m.status !== 'revoked') {
+        await workspaces.updateMember({ workspaceId, principalId, status: 'revoked' });
+        revokedMembership = true;
+      }
+    } catch (e) { /* not a member */ }
+  }
+  await sessions.revokeAllForPrincipal(principalId, reason).catch(() => {});
+  return { suspended, revokedMembership };
+}
+
+// Reconcile one source record into a principal, verified external identity and
+// workspace membership. Identity key is always (source_system, tenant, user).
+async function reconcileProvisioning(sourceTenant, workspaceId, rec) {
+  const out = { provisioned: 0, deprovisioned: 0 };
+  const [[existing]] = await pool.query(
+    'SELECT id, principal_id, verification_status FROM external_identities WHERE source_tenant_id = ? AND source_user_id = ?',
+    [sourceTenant.id, rec.sourceUserId]);
+
+  if (rec.lifecycle !== 'active') {
+    if (existing && existing.verification_status === 'verified') {
+      const r = await suspendCrmPrincipal(existing.principal_id, workspaceId, `crm_source_${rec.lifecycle}`);
+      if (r.suspended || r.revokedMembership) out.deprovisioned += 1;
+    }
+    return out;
+  }
+
+  let principalId;
+  if (existing) {
+    if (existing.verification_status !== 'verified') {
+      await pool.execute(
+        `UPDATE external_identities
+            SET verification_status = 'verified', verification_method = COALESCE(verification_method, 'crm_directory_sync'),
+                verified_at = COALESCE(verified_at, NOW())
+          WHERE id = ?`, [existing.id]);
+    }
+    principalId = existing.principal_id;
+  } else {
+    const created = await createPrincipalForRecord(sourceTenant, rec);
+    principalId = created.id;
+    const row = await ensureIdentityRow(sourceTenant, rec.sourceUserId, principalId);
+    if (row.principal_id !== principalId) {
+      // Lost a race: use the identity that won, remove the unused principal.
+      await pool.execute('DELETE FROM connect_principals WHERE id = ?', [principalId]).catch(() => {});
+      principalId = row.principal_id;
+    } else {
+      out.provisioned += 1;
+    }
+  }
+
+  const p = await identity.get(principalId);
+  if (p && p.status !== 'active') {
+    await identity.setStatus(principalId, 'active').catch(() => {});
+  }
+
+  if (workspaceId) {
+    const current = await workspaces.membership(principalId, workspaceId, { fresh: true });
+    const role = mappedWorkspaceRole(rec.roleName) || current?.role || WORKSPACE_ROLES.MEMBER;
+    if (!current) {
+      await workspaces.addMember({ workspaceId, principalId, role, status: 'active' });
+    } else if (current.status !== 'active' || current.role !== role) {
+      await workspaces.updateMember({ workspaceId, principalId, role, status: 'active' });
+    }
+  }
+  return out;
+}
+
 // Apply one record inside an open transaction. Returns a classification only;
-// it never changes verification, principal status, memberships or sessions.
+// provisioning runs separately through reconcileProvisioning.
 async function applyRecord(conn, sourceTenant, syncId, rec) {
   const [[existing]] = await conn.query(
     `SELECT lifecycle_status, source_updated_at, pending_reconciliation, reconciliation_reason
@@ -185,10 +334,16 @@ async function applyRecord(conn, sourceTenant, syncId, rec) {
   if (rec.sourceUpdatedAt && existing && existing.source_updated_at) {
     const known = new Date(existing.source_updated_at).getTime();
     const incoming = rec.sourceUpdatedAt.getTime();
-    if (incoming < known) {
-      return { status: 'stale', lifecycleChanged: false, needsReconcile: false };
-    }
-    if (incoming === known && existing.lifecycle_status !== rec.lifecycle) {
+    if (incoming < known || (incoming === known && existing.lifecycle_status !== rec.lifecycle)) {
+      // The record is present in this snapshot even though its data is older or
+      // ambiguous. Record that it was seen in this sync so complete-snapshot
+      // missing detection does not suspend an active user. Do not touch the
+      // newer lifecycle, identity, role or profile data.
+      await conn.execute(
+        `UPDATE crm_directory_records
+            SET last_seen_at = NOW(), last_sync_id = ?
+          WHERE source_tenant_id = ? AND source_user_id = ?`,
+        [syncId, sourceTenant.id, rec.sourceUserId]);
       return { status: 'stale', lifecycleChanged: false, needsReconcile: false };
     }
   }
@@ -233,20 +388,30 @@ async function applyRecord(conn, sourceTenant, syncId, rec) {
 }
 
 // Missing-record reconciliation is allowed ONLY for an explicitly complete,
-// final, fully validated snapshot. It flags a discrepancy; it never revokes.
-async function flagMissing(sourceTenant, syncId) {
+// final, fully validated snapshot. It suspends the missing user's Connect
+// access but keeps history (principal and membership rows are never deleted).
+async function flagMissing(sourceTenant, syncId, workspaceId) {
   const [rows] = await pool.query(
-    `SELECT source_user_id FROM crm_directory_records
-      WHERE source_tenant_id = ? AND (last_sync_id IS NULL OR last_sync_id <> ?)`,
+    `SELECT r.source_user_id, e.principal_id
+       FROM crm_directory_records r
+       LEFT JOIN external_identities e
+         ON e.source_tenant_id = r.source_tenant_id AND e.source_user_id = r.source_user_id
+        AND e.verification_status = 'verified'
+      WHERE r.source_tenant_id = ? AND (r.last_sync_id IS NULL OR r.last_sync_id <> ?)`,
     [sourceTenant.id, syncId]);
+  let deprovisioned = 0;
   for (const row of rows) {
     await pool.execute(
       `UPDATE crm_directory_records
           SET pending_reconciliation = 1, reconciliation_reason = 'source_missing'
         WHERE source_tenant_id = ? AND source_user_id = ?`,
       [sourceTenant.id, row.source_user_id]);
+    if (row.principal_id) {
+      const r = await suspendCrmPrincipal(row.principal_id, workspaceId, 'crm_source_missing');
+      if (r.suspended || r.revokedMembership) deprovisioned += 1;
+    }
   }
-  return rows.length;
+  return { missing: rows.length, deprovisioned };
 }
 
 async function syncSnapshot({
@@ -305,13 +470,16 @@ async function syncSnapshot({
   let rejected = 0;
   let lifecycleChanges = 0;
   let pendingReconciliation = 0;
+  let provisioned = 0;
+  let deprovisioned = 0;
 
   try {
     for (const rec of list) {
       const conn = await pool.getConnection();
+      let outcome = null;
       try {
         await conn.beginTransaction();
-        const outcome = await applyRecord(conn, sourceTenant, sync, rec);
+        outcome = await applyRecord(conn, sourceTenant, sync, rec);
         await conn.commit();
         if (outcome.status === 'created') created++;
         else if (outcome.status === 'updated') { updated++; }
@@ -325,13 +493,29 @@ async function syncSnapshot({
       } finally {
         conn.release();
       }
+
+      // Stale records never change Connect access. A workspace must exist (created
+      // by the first eligible CRM administrator handoff) before membership starts.
+      if (outcome && outcome.status !== 'stale') {
+        if (workspaceId) {
+          try {
+            const pr = await reconcileProvisioning(sourceTenant, workspaceId, rec);
+            provisioned += pr.provisioned;
+            deprovisioned += pr.deprovisioned;
+          } catch (e) {
+            rejected++;
+          }
+        }
+      }
     }
 
     // Never reconcile missing records when any record failed or the snapshot is
     // partial/incomplete. Absence from a partial page proves nothing.
     let missing = 0;
     if (isComplete && rejected === 0) {
-      missing = await flagMissing(sourceTenant, sync);
+      const flagged = await flagMissing(sourceTenant, sync, workspaceId);
+      missing = flagged.missing;
+      deprovisioned += flagged.deprovisioned;
     }
 
     const outcome = rejected > 0 ? 'partial' : 'success';
@@ -419,6 +603,8 @@ async function syncSnapshot({
       lifecycleChanges,
       missing,
       pendingReconciliation,
+      provisioned,
+      deprovisioned,
       complete: isComplete,
       hasMore: pageHasMore,
       tenantStatus: tenantLifecycle,

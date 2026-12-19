@@ -20,9 +20,9 @@ The dev proxy expects the Allatone Connect server on port 3200.
 
 | Variable | Default | What it does |
 |---|---|---|
-| `VITE_HRMS_URL` | `https://hrms.allatone.in` | Where Allatone HRMS lives. Non-Connect links, "Open HRMS" and the Windows/Helper installers go there. |
+| `VITE_HRMS_URL` | `https://hrms.sellspark.in` | Where Sellspark HRMS lives. Non-Connect links and "Open HRMS" go there. |
 | `VITE_API_URL` | `/api` | API base when the Connect server is not on this site's `/api`. |
-| `VITE_CONNECT_SETUP_URL` | `HRMS_URL/downloads/connect/Allatone-Connect-Setup.exe` | "Windows app" download link. Set it to `/downloads/connect/Allatone-Connect-Setup.exe` once the installer is published with this site (`public/downloads/connect/`). |
+| `VITE_CONNECT_SETUP_URL` | `/downloads/Sellpark-Connect-Setup.exe` | "Windows app" download link. The link is shown only when HEAD finds the published file; otherwise an accurate "not available yet" state is shown. Place the installer in `public/downloads/`. |
 
 See `.env.example`.
 

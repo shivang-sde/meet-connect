@@ -17,7 +17,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import toast from 'react-hot-toast';
 import { MousePointerClick, X } from 'lucide-react';
 import { myScreen, onCallData, onCallEnd, sendCallData } from './calls';
-import { DESKTOP_DOWNLOAD, connectHelper, controlSession, helperRequest, helperSend, onHelper, useControlSession } from '../meet/helper';
+import { DESKTOP_DOWNLOAD, connectHelper, controlSession, helperRequest, helperSend, onHelper, openInstallerDownload, useControlSession } from '../meet/helper';
 import { askControl, choose, freeScreen } from '../meet/roomControl';
 
 const peerOf = (c) => (c?.group ? null : (c?.members || [])[0] || (c?.peer ? { id: c.peer.id, name: c.peer.name } : null));
@@ -51,7 +51,12 @@ export function useCallControl(c, myName) {
         if (!helper) {
           const pick = await choose(`${m.name} asks to control your screen`, [['get', 'Get Sellspark for Windows'], ['no', 'No']],
             'Take control needs Sellspark for Windows on this PC — one install; it then also works in the browser while the app runs.');
-          if (pick === 'get') { window.open(DESKTOP_DOWNLOAD, '_blank', 'noopener'); toast('Install Allatone-Setup.exe and open it — then they can ask again', { icon: '⬇️', duration: 10000 }); }
+          if (pick === 'get') {
+            const ok = await openInstallerDownload(DESKTOP_DOWNLOAD);
+            toast(ok
+              ? 'Install Sellspark-Connect-Setup.exe and open it — then they can ask again'
+              : 'The Sellpark Connect Windows installer is not available yet.', { icon: '⬇️', duration: 10000 });
+          }
           reply(from, { t: 'control-no', why: pick === 'get' ? 'helper' : undefined });
           return;
         }

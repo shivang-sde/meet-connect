@@ -53,8 +53,8 @@ async function getRecord(internalTenantId, sourceUserId) {
 
 // ── contract and source isolation ───────────────────────────────────────
 
-test('valid CRM directory batch is recorded and grants nothing', async () => {
-  const { external, internal } = await registerCrmTenant();
+test('valid CRM directory batch records lifecycle and provisions active users into the linked workspace', async () => {
+  const { external, internal, ws } = await registerCrmTenant();
   const before = await counts();
 
   const res = await post({
@@ -62,7 +62,7 @@ test('valid CRM directory batch is recorded and grants nothing', async () => {
     syncId: uniq('sync'),
     batchId: uniq('batch'),
     records: [
-      { sourceUserId: 'crm-user-1', status: 'active', sourceUpdatedAt: '2026-01-01T10:00:00Z' },
+      { sourceUserId: 'crm-user-1', email: 'crm1@example.test', displayName: 'CRM One', roleName: 'MEMBER', status: 'active', sourceUpdatedAt: '2026-01-01T10:00:00Z' },
       { sourceUserId: 'crm-user-2', status: 'inactive' },
     ],
   });
@@ -78,9 +78,23 @@ test('valid CRM directory batch is recorded and grants nothing', async () => {
   assert.equal((await getRecord(internal, 'crm-user-1')).lifecycle_status, 'active');
   assert.equal((await getRecord(internal, 'crm-user-2')).lifecycle_status, 'inactive');
 
-  // Directory discovery is not authorization.
+  // Only the active user gets a principal, verified identity and membership.
   const after = await counts();
-  assert.deepEqual(after, before, 'sync must not create principals, workspaces, identities, memberships, sessions or links');
+  assert.equal(after.connect_principals, before.connect_principals + 1);
+  assert.equal(after.external_identities, before.external_identities + 1);
+  assert.equal(after.workspace_memberships, before.workspace_memberships + 1);
+  assert.equal(after.connect_workspaces, before.connect_workspaces, 'one shared workspace only');
+  assert.equal(after.workspace_source_links, before.workspace_source_links, 'no duplicate source link');
+  assert.equal(after.auth_sessions, before.auth_sessions, 'no session is created by sync');
+
+  const principalId = await h.identity.verifiedPrincipalFor(internal, 'crm-user-1');
+  assert.ok(principalId);
+  const principal = await h.identity.get(principalId);
+  assert.equal(principal.email, 'crm1@example.test');
+  const mem = await h.workspaces.membership(principalId, ws.id, { fresh: true });
+  assert.equal(mem.status, 'active');
+  assert.equal(mem.role, 'MEMBER');
+  assert.equal(await h.identity.verifiedPrincipalFor(internal, 'crm-user-2'), null);
 
   const [[batch]] = await h.pool.query("SELECT status, outcome FROM crm_directory_sync_batches WHERE source_tenant_id = ?", [internal]);
   assert.equal(batch.status, 'completed');
@@ -173,7 +187,7 @@ test('CRM synchronization cannot modify HRMS identities or workspaces', async ()
 
 // ── identity and authorization boundaries ───────────────────────────────
 
-test('existing CRM identity is reconciled without becoming verified', async () => {
+test('existing CRM identity is reused, verified and given an active membership', async () => {
   const { external, internal, ws } = await registerCrmTenant();
   const principal = await h.makePrincipal();
   const identity = await h.identity.registerCrmIdentity({
@@ -190,10 +204,11 @@ test('existing CRM identity is reconciled without becoming verified', async () =
   assert.equal(res.status, 200);
 
   const [[row]] = await h.pool.query('SELECT verification_status, principal_id FROM external_identities WHERE id = ?', [identity.id]);
-  assert.equal(row.verification_status, 'pending');
+  assert.equal(row.verification_status, 'verified');
   assert.equal(row.principal_id, principal.id);
 
-  assert.equal(await h.workspaces.membership(principal.id, ws.id, { fresh: true }), null);
+  const mem = await h.workspaces.membership(principal.id, ws.id, { fresh: true });
+  assert.equal(mem.status, 'active');
   assert.equal((await h.identity.get(principal.id)).status, 'active');
 
   const [[identities]] = await h.pool.query('SELECT COUNT(*) AS n FROM external_identities');
@@ -201,21 +216,27 @@ test('existing CRM identity is reconciled without becoming verified', async () =
   assert.equal((await getRecord(internal, 'crm-known')).lifecycle_status, 'active');
 });
 
-test('unknown directory record does not become a verified identity', async () => {
-  const { external, internal } = await registerCrmTenant();
+test('unknown active directory record gets a verified identity and workspace membership', async () => {
+  const { external, internal, ws } = await registerCrmTenant();
   const res = await post({
     sourceTenantId: external,
     syncId: uniq('sync'),
     batchId: uniq('batch'),
-    records: [{ sourceUserId: 'crm-new', status: 'active' }],
+    records: [{ sourceUserId: 'crm-new', status: 'active', roleName: 'ADMIN' }],
   });
   assert.equal(res.status, 200);
 
-  const [[n]] = await h.pool.query(
-    `SELECT COUNT(*) AS n FROM external_identities e JOIN source_tenants t ON t.id = e.source_tenant_id
-      WHERE t.source_system = 'CRM'`);
-  assert.equal(Number(n.n), 0);
-  assert.equal(await h.identity.verifiedPrincipalFor(internal, 'crm-new'), null);
+  const principalId = await h.identity.verifiedPrincipalFor(internal, 'crm-new');
+  assert.ok(principalId);
+  const [[identityRow]] = await h.pool.query(
+    `SELECT verification_status FROM external_identities e JOIN source_tenants t ON t.id = e.source_tenant_id
+      WHERE t.source_system = 'CRM' AND e.source_user_id = 'crm-new'`);
+  assert.equal(identityRow.verification_status, 'verified');
+
+  const mem = await h.workspaces.membership(principalId, ws.id, { fresh: true });
+  assert.equal(mem.status, 'active');
+  assert.equal(mem.role, 'WORKSPACE_ADMIN');
+  assert.equal((await h.identity.get(principalId)).is_platform_admin, 0, 'never a platform admin');
 });
 
 test('no email matching occurs during synchronization', async () => {
@@ -236,8 +257,8 @@ test('no email matching occurs during synchronization', async () => {
   assert.equal(res.status, 200);
 
   const after = await counts();
-  assert.equal(after.external_identities, before.external_identities, 'email must never link an identity');
-  assert.equal(await h.identity.listExternal(principal.id).then((r) => r.length), 0);
+  assert.equal(after.external_identities, before.external_identities + 1, 'a distinct identity is created');
+  assert.equal(await h.identity.listExternal(principal.id).then((r) => r.length), 0, 'the existing email owner is never linked');
 });
 
 test('cross-tenant identity collisions are not merged', async () => {
@@ -259,7 +280,12 @@ test('cross-tenant identity collisions are not merged', async () => {
   assert.ok(await getRecord(b.internal, 'same-source-user'));
 
   const after = await counts();
-  assert.deepEqual(after, before, 'two tenants with the same source user id must not create identities');
+  assert.equal(after.external_identities, before.external_identities + 2);
+  assert.equal(after.connect_principals, before.connect_principals + 2);
+  assert.equal(after.workspace_memberships, before.workspace_memberships + 2);
+  const pa = await h.identity.verifiedPrincipalFor(a.internal, 'same-source-user');
+  const pb = await h.identity.verifiedPrincipalFor(b.internal, 'same-source-user');
+  assert.ok(pa && pb && pa !== pb, 'each tenant owns a separate principal');
 });
 
 // ── snapshot and incremental safety ─────────────────────────────────────
@@ -330,7 +356,7 @@ test('invalid completeness types are rejected', async () => {
   assert.equal(Number(n.n), 0, 'rejected batches leave no progress behind');
 });
 
-test('explicit complete snapshot flags missing records without revoking access', async () => {
+test('explicit complete snapshot suspends missing users without deleting history', async () => {
   const { external, internal, ws } = await registerCrmTenant();
   const principal = await h.makePrincipal();
   const identity = await h.identity.registerCrmIdentity({
@@ -358,10 +384,10 @@ test('explicit complete snapshot flags missing records without revoking access',
   assert.equal(rec.pending_reconciliation, 1);
   assert.equal(rec.reconciliation_reason, 'source_missing');
 
-  // Non-destructive: access state is recorded, not revoked.
-  assert.equal((await h.identity.get(principal.id)).status, 'active');
+  // Access is suspended and the membership revoked; identity and history stay.
+  assert.equal((await h.identity.get(principal.id)).status, 'suspended');
   const mem = await h.workspaces.membership(principal.id, ws.id, { fresh: true });
-  assert.equal(mem.status, 'active');
+  assert.equal(mem.status, 'revoked');
   const [[row]] = await h.pool.query('SELECT verification_status FROM external_identities WHERE id = ?', [identity.id]);
   assert.equal(row.verification_status, 'verified');
 
@@ -669,4 +695,139 @@ test('directory synchronization requires the integration secret', async () => {
 
   const wrong = await post({ sourceTenantId: 'x', syncId: 's', batchId: 'b', records: [] }, 'not-the-secret');
   assert.equal(wrong.status, 404);
+});
+
+test('active then inactive CRM user is suspended and can return safely', async () => {
+  const { external, ws } = await registerCrmTenant();
+  await post({
+    sourceTenantId: external, syncId: 'sync-active', batchId: 'batch-active',
+    records: [{ sourceUserId: 'crm-life', status: 'active', sourceUpdatedAt: '2026-06-01T10:00:00Z', roleName: 'MEMBER' }],
+  });
+  const [[tenant]] = await h.pool.query("SELECT id FROM source_tenants WHERE source_system='CRM' AND source_tenant_id = ?", [external]);
+  const principalId = await h.identity.verifiedPrincipalFor(tenant.id, 'crm-life');
+  assert.ok(principalId);
+  assert.equal((await h.workspaces.membership(principalId, ws.id, { fresh: true })).status, 'active');
+
+  await post({
+    sourceTenantId: external, syncId: 'sync-inactive', batchId: 'batch-inactive',
+    records: [{ sourceUserId: 'crm-life', status: 'inactive', sourceUpdatedAt: '2026-06-02T10:00:00Z' }],
+  });
+  assert.equal((await h.identity.get(principalId)).status, 'suspended');
+  assert.equal((await h.workspaces.membership(principalId, ws.id, { fresh: true })).status, 'revoked');
+
+  await post({
+    sourceTenantId: external, syncId: 'sync-back', batchId: 'batch-back',
+    records: [{ sourceUserId: 'crm-life', status: 'active', sourceUpdatedAt: '2026-06-03T10:00:00Z', roleName: 'MEMBER' }],
+  });
+  assert.equal((await h.identity.get(principalId)).status, 'active');
+  assert.equal((await h.workspaces.membership(principalId, ws.id, { fresh: true })).status, 'active');
+});
+
+test('a stale record present in a complete snapshot stays active and keeps newer data', async () => {
+  const { external, internal, ws } = await registerCrmTenant();
+  await post({
+    sourceTenantId: external, syncId: 'sync-new', batchId: 'batch-new',
+    records: [{ sourceUserId: 'crm-stale', email: 'stale@example.test', displayName: 'Stale User', roleName: 'MEMBER', status: 'active', sourceUpdatedAt: '2026-06-01T10:00:00Z' }],
+  });
+  const [[st]] = await h.pool.query("SELECT id FROM source_tenants WHERE source_system='CRM' AND source_tenant_id = ?", [external]);
+  const principalId = await h.identity.verifiedPrincipalFor(st.id, 'crm-stale');
+  assert.ok(principalId);
+  assert.equal((await h.workspaces.membership(principalId, ws.id, { fresh: true })).status, 'active');
+
+  // A complete snapshot still contains the user, but with older data and an
+  // inactive/wrong role claim. It must not suspend or overwrite newer state.
+  const res = await post({
+    sourceTenantId: external, syncId: 'sync-stale-complete', batchId: 'batch-stale-complete',
+    complete: true, hasMore: false,
+    records: [{ sourceUserId: 'crm-stale', email: 'stale@example.test', displayName: 'Old Name', roleName: 'ADMIN', status: 'inactive', sourceUpdatedAt: '2026-05-01T10:00:00Z' }],
+  });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(res.body.data.stale, 1);
+  assert.equal(res.body.data.missing, 0);
+
+  assert.equal((await h.identity.get(principalId)).status, 'active');
+  const mem = await h.workspaces.membership(principalId, ws.id, { fresh: true });
+  assert.equal(mem.status, 'active');
+  assert.equal(mem.role, 'MEMBER');
+  const rec = await getRecord(internal, 'crm-stale');
+  assert.equal(rec.lifecycle_status, 'active');
+  assert.equal(rec.pending_reconciliation, 0);
+});
+
+test('a complete snapshot suspends a genuinely missing user but not a present stale user', async () => {
+  const { external, ws } = await registerCrmTenant();
+  await post({
+    sourceTenantId: external, syncId: 'sync-seed', batchId: 'batch-seed',
+    records: [
+      { sourceUserId: 'present-stale', status: 'active', sourceUpdatedAt: '2026-06-01T10:00:00Z' },
+      { sourceUserId: 'really-missing', status: 'active', sourceUpdatedAt: '2026-06-01T10:00:00Z' },
+    ],
+  });
+  const [[st]] = await h.pool.query("SELECT id FROM source_tenants WHERE source_system='CRM' AND source_tenant_id = ?", [external]);
+  const presentId = await h.identity.verifiedPrincipalFor(st.id, 'present-stale');
+  const missingId = await h.identity.verifiedPrincipalFor(st.id, 'really-missing');
+  assert.ok(presentId && missingId);
+
+  const res = await post({
+    sourceTenantId: external, syncId: 'sync-complete-mixed', batchId: 'batch-complete-mixed',
+    complete: true, hasMore: false,
+    records: [{ sourceUserId: 'present-stale', status: 'inactive', sourceUpdatedAt: '2026-05-01T10:00:00Z' }],
+  });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(res.body.data.stale, 1);
+  assert.equal(res.body.data.missing, 1);
+
+  assert.equal((await h.identity.get(presentId)).status, 'active');
+  assert.equal((await h.workspaces.membership(presentId, ws.id, { fresh: true })).status, 'active');
+  assert.equal((await h.identity.get(missingId)).status, 'suspended');
+  assert.equal((await h.workspaces.membership(missingId, ws.id, { fresh: true })).status, 'revoked');
+});
+
+test('repeated complete snapshots do not create duplicate principals or memberships', async () => {
+  const { external, ws } = await registerCrmTenant();
+  const before = await counts();
+  const records = [{ sourceUserId: 'crm-repeat', email: 'repeat@example.test', displayName: 'Repeat', roleName: 'MEMBER', status: 'active', sourceUpdatedAt: '2026-06-01T10:00:00Z' }];
+  for (const n of ['1', '2', '3']) {
+    const res = await post({
+      sourceTenantId: external, syncId: `sync-repeat-${n}`, batchId: `batch-repeat-${n}`,
+      complete: true, hasMore: false, records,
+    });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+  }
+  const after = await counts();
+  assert.equal(after.connect_principals, before.connect_principals + 1);
+  assert.equal(after.external_identities, before.external_identities + 1);
+  assert.equal(after.workspace_memberships, before.workspace_memberships + 1);
+  const [[st]] = await h.pool.query("SELECT id FROM source_tenants WHERE source_system='CRM' AND source_tenant_id = ?", [external]);
+  const pid = await h.identity.verifiedPrincipalFor(st.id, 'crm-repeat');
+  assert.equal((await h.workspaces.membership(pid, ws.id, { fresh: true })).status, 'active');
+});
+
+test('a complete snapshot for tenant A does not suspend tenant B users', async () => {
+  const a = await registerCrmTenant();
+  const b = await registerCrmTenant();
+  await post({
+    sourceTenantId: a.external, syncId: 'sync-a', batchId: 'batch-a',
+    records: [{ sourceUserId: 'crm-a', status: 'active', sourceUpdatedAt: '2026-06-01T10:00:00Z' }],
+  });
+  await post({
+    sourceTenantId: b.external, syncId: 'sync-b', batchId: 'batch-b',
+    records: [{ sourceUserId: 'crm-b', status: 'active', sourceUpdatedAt: '2026-06-01T10:00:00Z' }],
+  });
+  const [[ta]] = await h.pool.query("SELECT id FROM source_tenants WHERE source_system='CRM' AND source_tenant_id = ?", [a.external]);
+  const [[tb]] = await h.pool.query("SELECT id FROM source_tenants WHERE source_system='CRM' AND source_tenant_id = ?", [b.external]);
+  const pa = await h.identity.verifiedPrincipalFor(ta.id, 'crm-a');
+  const pb = await h.identity.verifiedPrincipalFor(tb.id, 'crm-b');
+
+  const res = await post({
+    sourceTenantId: a.external, syncId: 'sync-a-empty', batchId: 'batch-a-empty',
+    complete: true, hasMore: false, records: [],
+  });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(res.body.data.missing, 1);
+
+  assert.equal((await h.identity.get(pa)).status, 'suspended');
+  assert.equal((await h.workspaces.membership(pa, a.ws.id, { fresh: true })).status, 'revoked');
+  assert.equal((await h.identity.get(pb)).status, 'active');
+  assert.equal((await h.workspaces.membership(pb, b.ws.id, { fresh: true })).status, 'active');
 });

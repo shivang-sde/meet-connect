@@ -11,8 +11,43 @@ const identity = require('./identityService');
 const workspaces = require('./workspaceService');
 const sessions = require('./sessionService');
 const { AppError } = require('../middleware/errorHandler');
+const { WORKSPACE_ROLES } = require('../config/workspace');
 
 const SOURCE_SYSTEM = 'HRMS';
+
+// Explicit source-role policy. Unknown or missing roles fail closed, and the
+// system account role is never provisioned into Connect. SUPER_ADMIN is a
+// workspace admin only; it never grants a Connect platform-admin flag.
+function classifySourceRole(record) {
+  const raw = record?.systemRole ?? record?.system_role ?? record?.role ?? record?.roleName ?? record?.role_name;
+  if (raw === undefined || raw === null || String(raw).trim() === '') {
+    return { eligible: false, role: null, reason: 'missing_role' };
+  }
+  const role = String(raw).trim().toUpperCase().replace(/^ROLE_/, '');
+  if (role === 'SYSTEM_ACCOUNT') return { eligible: false, role: null, reason: 'system_account' };
+  if (role === 'ORG_ADMIN' || role === 'SUPER_ADMIN') {
+    return { eligible: true, role: WORKSPACE_ROLES.WORKSPACE_ADMIN, reason: null };
+  }
+  if (role === 'EMPLOYEE' || role === 'ACCOUNTANT') {
+    return { eligible: true, role: WORKSPACE_ROLES.MEMBER, reason: null };
+  }
+  return { eligible: false, role: null, reason: 'unsupported_role' };
+}
+
+async function ensureActiveMembership(workspaceId, principalId, role) {
+  if (!workspaceId) return false;
+  const current = await workspaces.membership(principalId, workspaceId, { fresh: true });
+  const wantedRole = role || current?.role || WORKSPACE_ROLES.MEMBER;
+  if (!current) {
+    await workspaces.addMember({ workspaceId, principalId, role: wantedRole, status: 'active' });
+    return true;
+  }
+  if (current.status !== 'active' || current.role !== wantedRole) {
+    await workspaces.updateMember({ workspaceId, principalId, role: wantedRole, status: 'active' });
+    return true;
+  }
+  return false;
+}
 
 function isActiveStatus(status) {
   return String(status || '').toUpperCase() === 'ACTIVE';
@@ -67,6 +102,7 @@ async function reconcileOne(sourceTenant, workspaceId, record, orgSuspended) {
     [sourceTenant.id, sourceUserId]);
 
   const active = isActiveStatus(record.status);
+  const rolePolicy = classifySourceRole(record);
 
   // Organisation suspension takes precedence: never reactivate or grant access while suspended.
   if (orgSuspended) {
@@ -83,33 +119,41 @@ async function reconcileOne(sourceTenant, workspaceId, record, orgSuspended) {
   if (existing) {
     const principal = await identity.get(existing.principal_id);
     if (principal) {
-      if (active) {
+      if (active && rolePolicy.eligible) {
         if (principal.status !== 'active') {
           await identity.setStatus(existing.principal_id, 'active').catch(() => {});
           result.updated = true;
         }
+        // Keep an active employee in the shared workspace (reactivate after a
+        // temporary suspension, reuse the existing membership row). Never
+        // demote an existing workspace admin to MEMBER solely because the
+        // current source role is not ORG_ADMIN.
+        if (workspaceId) {
+          const current = await workspaces.membership(existing.principal_id, workspaceId, { fresh: true });
+          const keepAdmin = current?.role === WORKSPACE_ROLES.WORKSPACE_ADMIN
+            && rolePolicy.role === WORKSPACE_ROLES.MEMBER;
+          const effectiveRole = keepAdmin ? WORKSPACE_ROLES.WORKSPACE_ADMIN : rolePolicy.role;
+          if (await ensureActiveMembership(workspaceId, existing.principal_id, effectiveRole)) {
+            result.updated = true;
+          }
+        }
       } else {
-        await revokePrincipalAccess(existing.principal_id, 'source_inactive');
+        // Inactive/deleted, system account or unsupported role: revoke access.
+        const reason = !active ? 'source_inactive' : (rolePolicy.reason || 'source_role_ineligible');
+        await revokePrincipalAccess(existing.principal_id, reason);
         result.suspended = true;
         if (workspaceId) {
-          await revokeMembershipsForPrincipalInWorkspace(existing.principal_id, workspaceId, 'source_inactive');
+          await revokeMembershipsForPrincipalInWorkspace(existing.principal_id, workspaceId, reason);
           result.revokedMembership = true;
         }
       }
-    }
-    // terminated specifically → revoke membership (preserve history via revoked status)
-    if (String(record.status || '').toUpperCase() === 'TERMINATED' && workspaceId) {
-      await revokeMembershipsForPrincipalInWorkspace(existing.principal_id, workspaceId, 'terminated');
-      result.revokedMembership = true;
     }
     result.updated = true;
     return result;
   }
 
-  if (orgSuspended) {
-    // do not provision into a suspended organisation
-    result.suspended = true;
-    result.updated = true;
+  // Never create a principal, identity or membership for excluded roles.
+  if (!rolePolicy.eligible) {
     return result;
   }
 
@@ -138,7 +182,7 @@ async function reconcileOne(sourceTenant, workspaceId, record, orgSuspended) {
       await workspaces.addMember({
         workspaceId,
         principalId: principal.id,
-        role: 'MEMBER',
+        role: rolePolicy.role,
         status: active ? 'active' : 'revoked',
       });
     } catch (e) {

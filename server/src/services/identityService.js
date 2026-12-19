@@ -60,10 +60,18 @@ async function create({ email, displayName = '', password = null, independent = 
     hash = await bcrypt.hash(String(password), BCRYPT_ROUNDS);
   }
   const id = uuidv4();
-  await conn.execute(
-    `INSERT INTO connect_principals (id, email, display_name, status, is_independent, is_platform_admin, password_hash, password_set_at)
-     VALUES (?, ?, ?, 'active', ?, ?, ?, ?)`,
-    [id, addr, String(displayName || '').slice(0, 200), independent ? 1 : 0, isPlatformAdmin ? 1 : 0, hash, hash ? new Date() : null]);
+  try {
+    await conn.execute(
+      `INSERT INTO connect_principals (id, email, display_name, status, is_independent, is_platform_admin, password_hash, password_set_at)
+       VALUES (?, ?, ?, 'active', ?, ?, ?, ?)`,
+      [id, addr, String(displayName || '').slice(0, 200), independent ? 1 : 0, isPlatformAdmin ? 1 : 0, hash, hash ? new Date() : null]);
+  } catch (e) {
+    // Two concurrent first launches can pass the lookup above together.
+    if (e && e.code === 'ER_DUP_ENTRY') {
+      throw new AppError('That email address is already used by another Connect account', 409);
+    }
+    throw e;
+  }
   return get(id, conn);
 }
 

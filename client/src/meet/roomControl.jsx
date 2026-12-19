@@ -21,7 +21,7 @@
 import { useEffect, useRef } from 'react';
 import toast from 'react-hot-toast';
 import { RoomEvent, Track } from 'livekit-client';
-import { DESKTOP_DOWNLOAD, connectHelper, controlSession, helperRequest, helperSend, onHelper } from './helper';
+import { DESKTOP_DOWNLOAD, connectHelper, controlSession, helperRequest, helperSend, onHelper, openInstallerDownload } from './helper';
 
 const TOPIC = 'allatone-ctrl';
 export const INPUT_TOPIC = 'allatone-input';
@@ -168,8 +168,10 @@ export function useRoomControl(room, info) {
         const pick = await choose(`${m.name} asks to control your screen`, [['get', 'Get Sellspark for Windows'], ['rustdesk', 'Use RustDesk'], ['no', 'No']],
           'Take control needs Sellspark for Windows on this PC — one install; it then also works for meetings in the browser while the app runs.');
         if (pick === 'get') {
-          window.open(DESKTOP_DOWNLOAD, '_blank', 'noopener');
-          toast('Install Sellspark-Setup.exe and open it — then they can ask again', { icon: '⬇️', duration: 10000 });
+          const ok = await openInstallerDownload(DESKTOP_DOWNLOAD);
+          toast(ok
+            ? 'Install Sellspark-Connect-Setup.exe and open it — then they can ask again'
+            : 'The Sellpark Connect Windows installer is not available yet.', { icon: '⬇️', duration: 10000 });
           sendCtrl(room, m.from, { t: 'control-no', why: 'helper' });
         } else if (pick === 'rustdesk') {
           const id = await ask('Your RustDesk ID', { yes: 'Send', no: 'Cancel', icon: '🖱️', input: { placeholder: 'Your RustDesk ID (from the RustDesk app)', value: rustdeskId() } });

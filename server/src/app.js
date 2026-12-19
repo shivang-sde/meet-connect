@@ -73,6 +73,7 @@ async function startServer() {
   const server = app.listen(PORT, () => {
     require('./services/chatRealtime').init(server);
     require('./services/directory').initDirectory();               // people copy from HRMS (every 2 min)
+    try { require('./services/hrmsDirectorySync').initHrmsDirectorySync(); } catch (e) { console.warn('hrms directory sync init:', e.message); }
     try { require('./services/crmDirectoryExport').initCrmExportJob(); } catch (e) { console.warn('crm export init:', e.message); }
     const cleanup = () => require('./services/hrmsDirectoryReconcile').cleanupExpiredReplayRecords().catch(() => {});
     cleanup();

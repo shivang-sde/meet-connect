@@ -1,9 +1,9 @@
 {
-  "name": "allatone-connect",
-  "productName": "Allatone Connect",
+  "name": "sellspark-connect",
+  "productName": "Sellspark Connect",
   "version": "1.11.0",
-  "description": "Allatone Connect for Windows — chat, calls and meetings",
-  "author": "Allatone",
+  "description": "Sellspark Connect for Windows — chat, calls and meetings",
+  "author": "Sellpark",
   "private": true,
   "main": "src/main.js",
   "allatoneApp": "connect",
@@ -24,14 +24,14 @@
   },
   "build": {
     "appId": "in.allatone.connect",
-    "productName": "Allatone Connect",
-    "copyright": "Allatone",
+    "productName": "Sellspark Connect",
+    "copyright": "Sellpark",
     "directories": { "output": "dist", "buildResources": "build" },
     "files": ["src/**/*", "package.json"],
     "win": {
       "target": [{ "target": "nsis", "arch": ["x64"] }],
       "icon": "build/connect.ico",
-      "artifactName": "Allatone-Connect-Setup.${ext}",
+      "artifactName": "Sellpark-Connect-Setup.${ext}",
       "signAndEditExecutable": true
     },
     "nsis": {
@@ -41,16 +41,16 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Allatone Connect",
+      "shortcutName": "Sellspark Connect",
       "runAfterFinish": true,
       "deleteAppDataOnUninstall": false,
       "installerIcon": "build/connect.ico",
       "uninstallerIcon": "build/connect.ico",
-      "uninstallDisplayName": "Allatone Connect",
+      "uninstallDisplayName": "Sellspark Connect",
       "include": "build/installer-connect.nsh"
     },
     "protocols": [{ "name": "Allatone Connect", "schemes": ["allatone-connect"] }],
-    "publish": [{ "provider": "generic", "url": "https://connect.allatone.in/downloads/" }],
+    "publish": [{ "provider": "generic", "url": "https://meet.sellspark.in/downloads/" }],
     "extraResources": [{ "from": "build/connect.ico", "to": "icon.ico" }]
   }
 }

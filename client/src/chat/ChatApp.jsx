@@ -25,7 +25,7 @@ import { HRMS_URL } from '../utils/connectMode';
 
 // Sellspark Connect for Windows — offered in a browser on Windows. The installer and its
 // update feed (latest.yml) are published on this site (/downloads/); VITE_CONNECT_SETUP_URL overrides.
-const CONNECT_SETUP = import.meta.env.VITE_CONNECT_SETUP_URL || '/downloads/Allatone-Connect-Setup.exe';
+const CONNECT_SETUP = import.meta.env.VITE_CONNECT_SETUP_URL || '/downloads/Sellpark-Connect-Setup.exe';
 const onWindows = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent);
 
 const NAV = [
@@ -49,9 +49,23 @@ export default function ChatApp() {
   const [q, setQ] = useState('');
   const [online, setOnline] = useState(true);
   const [askNotify, setAskNotify] = useState('Notification' in window && Notification.permission === 'default');
+  const [setupAvailable, setSetupAvailable] = useState(false);
+  const [setupChecked, setSetupChecked] = useState(false);
   useEffect(() => {
     document.title = unread ? `(${unread}) Sellspark Connect` : 'Sellspark Connect';
   }, [unread]);
+  useEffect(() => {
+    if (!onWindows || (typeof window !== 'undefined' && window.allatoneDesktop)) return undefined;
+    let alive = true;
+    fetch(CONNECT_SETUP, { method: 'HEAD' })
+      .then((res) => {
+        const type = String(res.headers.get('content-type') || '').toLowerCase();
+        if (alive) setSetupAvailable(res.ok && !type.includes('text/html'));
+      })
+      .catch(() => { if (alive) setSetupAvailable(false); })
+      .finally(() => { if (alive) setSetupChecked(true); });
+    return () => { alive = false; };
+  }, []);
   useEffect(() => { applyAppIdentity(); }, []);
   useEffect(() => onChat('connected', (ok) => setOnline(!!ok)), []);
 
@@ -86,7 +100,8 @@ export default function ChatApp() {
         </ul>
         <div className="mt-4 space-y-1 border-t border-white/10 pt-4">
           <a href={`${HRMS_URL}${home === '/' ? '/home' : home}`} target="_blank" rel="noopener" className="flex items-center gap-3 rounded-xl px-3 py-2 text-[0.875rem] font-semibold text-white/80 hover:bg-white/10 hover:text-white"><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/10"><LayoutGrid className="h-[1.125rem] w-[1.125rem]" /></span>Open HRMS</a>
-          {onWindows && !window.allatoneDesktop && <a href={CONNECT_SETUP} download title="Sellspark Connect for Windows: its own app with tray, notifications and call pop-ups" className="flex items-center gap-3 rounded-xl px-3 py-2 text-[0.875rem] font-semibold text-white/80 hover:bg-white/10 hover:text-white"><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/10"><Download className="h-[1.125rem] w-[1.125rem]" /></span>Windows app</a>}
+          {onWindows && !window.allatoneDesktop && setupAvailable && <a href={CONNECT_SETUP} download title="Sellspark Connect for Windows: its own app with tray, notifications and call pop-ups" className="flex items-center gap-3 rounded-xl px-3 py-2 text-[0.875rem] font-semibold text-white/80 hover:bg-white/10 hover:text-white"><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/10"><Download className="h-[1.125rem] w-[1.125rem]" /></span>Windows app</a>}
+          {onWindows && !window.allatoneDesktop && setupChecked && !setupAvailable && <span title="The Sellspark Connect Windows installer has not been published yet" className="flex items-center gap-3 rounded-xl px-3 py-2 text-[0.875rem] font-semibold text-white/45"><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/10"><Download className="h-[1.125rem] w-[1.125rem]" /></span>Windows app (not available yet)</span>}
           {canInstall && <button type="button" onClick={install} className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-[0.875rem] font-semibold text-white/80 hover:bg-white/10 hover:text-white"><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/10"><Download className="h-[1.125rem] w-[1.125rem]" /></span>Install app</button>}
         </div>
         <span className="flex-1" />

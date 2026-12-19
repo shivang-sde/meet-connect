@@ -199,6 +199,16 @@ function createExchangeHandler(opts) {
 
       const profile = await authController.profileOf(principal, workspaceId);
 
+      // First admin launch created/reused the shared workspace. Pull the HRMS
+      // directory in the background so the other employees join the same
+      // workspace without an administrator action. Tests drive the sync directly.
+      if (process.env.NODE_ENV !== 'test' && sourceSystem === 'HRMS') {
+        require('../services/hrmsDirectorySync').triggerForTenant(tenant).catch(() => {});
+      }
+      if (process.env.NODE_ENV !== 'test' && sourceSystem === 'CRM') {
+        require('../services/crmDirectoryExport').runCrmExport('handoff').catch(() => {});
+      }
+
       console.log(`handoff exchange outcome=SUCCESS principal=${principalId} tenant=${tenant} correlation=${correlationId}`);
 
       res.status(200).json({

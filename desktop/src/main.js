@@ -1,20 +1,20 @@
 // ─────────────────────────────────────────────────────────────
-// Allatone Connect for Windows — the desktop app (Electron)
+// Sellspark Connect for Windows — the desktop app (Electron)
 // ─────────────────────────────────────────────────────────────
-// Allatone Connect (chat, calls, meetings) on its own: https://connect.allatone.in
-// (its own server, database and website — allatone-connect/), plus what a browser can't do:
+// Sellspark Connect (chat, calls, meetings) on its own: https://meet.sellspark.in
+// plus what a browser can't do:
 //   • tray icon with the unread count; closing the window keeps it running there
 //   • Windows notifications · taskbar badge · starts with Windows (tray menu switch)
 //   • one copy only; allatone-connect://meet/<code> and allatone-connect://open/<path> links
 //   • screen sharing with its own picker; take control built in (control.js)
 //   • calls like Teams (calls.js): incoming-call card on top, mini meeting window,
 //     Ctrl+Shift+M mute from any app
-//   • updates itself from https://connect.allatone.in/downloads/ (every hour; one click
+//   • updates itself from https://meet.sellspark.in/downloads/ (every hour; one click
 //     installs and reopens on the same page, or at the next quit)
-// Allatone HRMS pages (hrms.allatone.in) open in the Allatone app when it's installed,
+// Sellspark HRMS pages (hrms.sellspark.in) open in their own app when installed,
 // otherwise in the normal browser. Other websites → the normal browser.
 //   --url=<site>       another Connect site (testing: --url=http://localhost:5190)
-//   --hrms-url=<site>  where HRMS is (default https://hrms.allatone.in)
+//   --hrms-url=<site>  where HRMS is (default https://hrms.sellspark.in)
 //   --hidden           start in the tray (used when Windows starts)
 //   --update-url=<folder>  check another update folder (testing)
 //   --control-dry-run · --test-hooks   (testing)
@@ -31,16 +31,16 @@ const path = require('path');
 const fs = require('fs');
 
 const PKG = (() => { try { return require('../package.json'); } catch { return {}; } })();
-const CONNECT = true;   // this codebase is Allatone Connect only
-const NAME = CONNECT ? 'Allatone Connect' : 'Allatone';
+const CONNECT = true;   // this codebase is Sellspark Connect only
+const NAME = CONNECT ? 'Sellspark Connect' : 'Sellpark';
 const APP_ID = CONNECT ? 'in.allatone.connect' : 'in.allatone.desktop';
 const SCHEME = CONNECT ? 'allatone-connect' : 'allatone';
 const HOME = CONNECT ? '/chatapp' : '/home';
 // the pages Allatone Connect shows itself; anything else in HRMS opens in Allatone / the browser
 const CONNECT_PAGE = /^\/($|home\/?$|(portal\/|intern\/)?chat\/?$|chatapp|login|forgot-password|reset-password|meet\/|meet-window|meeting-response\/|s\/|alert-call\/|downloads\/|api\/)/;
 const arg = (k) => (process.argv.find((a) => a.startsWith(`--${k}=`)) || '').split('=').slice(1).join('=');
-const APP_URL = (arg('url') || process.env.ALLATONE_CONNECT_URL || 'https://connect.allatone.in').replace(/\/$/, '');
-const HRMS_ORIGIN = new URL(arg('hrms-url') || process.env.ALLATONE_URL || 'https://hrms.allatone.in').origin;
+const APP_URL = (arg('url') || process.env.SELLPARK_CONNECT_URL || process.env.ALLATONE_CONNECT_URL || 'https://meet.sellspark.in').replace(/\/$/, '');
+const HRMS_ORIGIN = new URL(arg('hrms-url') || process.env.SELLPARK_HRMS_URL || process.env.ALLATONE_URL || 'https://hrms.sellspark.in').origin;
 const ORIGIN = new URL(APP_URL).origin;
 // every window identifies as plain Chrome (no "Electron" / "Allatone" product tokens) — Google refuses
 // sign-in in "embedded" browsers (Gmail window); HRMS pages still add AllatoneDesktop/<version> below
@@ -82,7 +82,7 @@ const hrmsPage = (url) => { try { const u = new URL(url); return u.origin === HR
 function openHrms(url) {
   const u = new URL(url);
   let viaApp = false;
-  try { viaApp = !!app.getApplicationNameForProtocol('allatone://') && HRMS_ORIGIN === 'https://hrms.allatone.in'; } catch { /* */ }
+  try { viaApp = !!app.getApplicationNameForProtocol('allatone://') && HRMS_ORIGIN === 'https://hrms.sellspark.in'; } catch { /* */ }
   log('hrms page', u.pathname, viaApp ? 'app' : 'browser');
   const target = u.origin === HRMS_ORIGIN ? url : `${HRMS_ORIGIN}${u.pathname}${u.search}`;
   shell.openExternal(viaApp ? `allatone://open/${u.pathname.replace(/^\/+/, '')}${u.search}` : target);
@@ -471,7 +471,7 @@ if (process.argv.includes('--test-hooks')) {
   ipcMain.on('test:mute-key', (e) => { if (fromMain(e)) calls?.toggleMic(); });
 }
 
-// ── updates (from connect.allatone.in/downloads/) ──
+// ── updates (from meet.sellspark.in/downloads/) ──
 let checking = false;
 // source: 'auto' (timer) · 'tray' (menu: answers in a box) · 'page' (the page shows the state)
 let wired = false;

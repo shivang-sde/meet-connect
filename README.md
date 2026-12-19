@@ -6,7 +6,7 @@ Chat, calls and meetings as their own product. Connect has its own codebase, ser
 | ------------ | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | `server/`  | API (Node / Express / socket.io / LiveKit), own MySQL database `allatone_connect` | `meeting-api:1.0.0` · container `meeting-api` :3200 (loopback)                                  |
 | `client/`  | Website (React / Vite)                                                              | `meeting-web:1.0.0` · container `meeting-web` :8092 (loopback) → https://meet.sellspark.in |
-| `desktop/` | Allatone Connect for Windows (Electron)                                             | `Allatone-Connect-Setup.exe`, updates from `meet.sellspark.in/downloads/`                        |
+| `desktop/` | Sellspark Connect for Windows (Electron)                                             | `Sellpark-Connect-Setup.exe`, updates from `meet.sellspark.in/downloads/`                        |
 
 ## What stays in HRMS
 
@@ -69,7 +69,7 @@ HRMS's old Connect tables stay as they were. Remove them only once you're happy.
 
 - server: `cd server && npm install && npm run dev` (needs `.env`; test DB `allatone_connect_e2e`)
 - client: `cd client && npm install && npm run dev` (http://localhost:5190, proxies `/api` to :3200)
-- desktop: `cd desktop && npm install && npm run dev` (loads http://localhost:5190). Build: `npx electron-builder --win nsis --x64 --publish never`, then copy `dist/Allatone-Connect-Setup.exe`, `.blockmap` and `latest.yml` to `client/public/downloads/` before building the website image.
+- desktop: `cd desktop && npm install && npm run dev` (loads http://localhost:5190). Build: `npx electron-builder --win nsis --x64 --publish never`, then copy `dist/Sellpark-Connect-Setup.exe`, `.blockmap` and `latest.yml` to `client/public/downloads/` before building the website image.
 
 ## Not done yet
 

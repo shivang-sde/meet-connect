@@ -30,8 +30,12 @@ async function getAccess(userId) {
   if (hit && Date.now() - hit.at < TTL_MS) return hit.access;
   const [[u]] = await pool.query('SELECT id, role, role_id, role_name, full_access, permissions, is_active FROM users WHERE id = ?', [userId]);
   if (!u) {
+    // Synced HRMS/CRM members have a Connect principal but no mirror row in the
+    // legacy `users` table. They get the everyday member permissions (start and
+    // join meetings, chat, calls). Workspace administration stays gated by the
+    // membership role, never by these feature permissions.
     const [[p]] = await pool.query('SELECT id, status, is_independent FROM connect_principals WHERE id = ?', [userId]);
-    if (!p || !p.is_independent) return null;
+    if (!p) return null;
     const own = {
       userId: p.id, role: 'member', ownRole: 'member', fullAccess: false,
       roleId: null, roleName: 'Connect member',

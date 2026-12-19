@@ -21,7 +21,8 @@
 // ─────────────────────────────────────────────────────────────
 
 const { verifyAccessToken } = require('../utils/token');
-const { getAccess } = require('../services/accessService');
+const { getAccess, CONNECT_MEMBER_PERMISSIONS } = require('../services/accessService');
+const { WORKSPACE_ROLES } = require('../config/workspace');
 const identity = require('../services/identityService');
 const workspaces = require('../services/workspaceService');
 const { AppError } = require('./errorHandler');
@@ -77,6 +78,13 @@ async function resolve(cookieHeader, workspaceHint = null) {
     // Neither is an error here: the scoped routes say what is missing.
   }
 
+  // A workspace admin can always start normal meetings and use chat/calls
+  // (the permission table), without changing the workspace membership role.
+  const permissions = new Set(access?.permissions || []);
+  if (membership?.role === WORKSPACE_ROLES.WORKSPACE_ADMIN) {
+    for (const key of CONNECT_MEMBER_PERMISSIONS) permissions.add(key);
+  }
+
   return {
     principalId: principal.id,
     userId: principal.id,
@@ -87,7 +95,7 @@ async function resolve(cookieHeader, workspaceHint = null) {
     ownRole: access?.ownRole || null,
     roleId: access?.roleId || null,
     roleName: access?.roleName || null,
-    permissions: access?.permissions || new Set(),
+    permissions,
     isActive: true,
     sessionId: decoded.sid || null,
     isPlatformAdmin: !!principal.is_platform_admin,

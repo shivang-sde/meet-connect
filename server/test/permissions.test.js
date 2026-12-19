@@ -162,3 +162,26 @@ test('meeting host is a meeting capability, not a workspace role', async () => {
     .set('Cookie', memberCookies.header).send({ title: 'Renamed by host' });
   assert.equal(hostEdit.status, 200, JSON.stringify(hostEdit.body));
 });
+
+test('a synced member without a legacy user row gets baseline permissions and can start a meeting', async () => {
+  const id = require('uuid').v4();
+  const email = h.unique('synced');
+  await h.pool.query(
+    `INSERT INTO connect_principals (id, email, display_name, status, is_independent) VALUES (?, ?, 'Synced Member', 'active', 0)`,
+    [id, email]);
+  await h.addMember(ws.id, id, 'MEMBER');
+  const cookies = await h.cookiesFor({ id, email }, ws.id);
+
+  const me = await h.request(h.app).get('/api/auth/me').set('Cookie', cookies.header);
+  assert.equal(me.status, 200);
+  assert.deepEqual(me.body.data.user.permissions.sort(), [...BASELINE].sort());
+
+  const created = await h.request(h.app).post('/api/meet')
+    .set('Cookie', cookies.header).send({ title: 'Synced member meeting', sendInvites: false });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+
+  const addMember = await h.request(h.app).post(`/api/workspaces/${ws.id}/members`)
+    .set('Cookie', cookies.header).send({ email: h.unique('nope'), password: 'CorrectHorse123' });
+  assert.equal(addMember.status, 403);
+  assert.equal(addMember.body.code, 'WORKSPACE_ADMIN_REQUIRED');
+});

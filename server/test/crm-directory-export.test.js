@@ -120,9 +120,12 @@ test('multi-page export uses one snapshot id and preserves lifecycle', async () 
   assert.equal(byId['22222222-2222-2222-2222-222222222222'].lifecycle_status, 'inactive');
   assert.equal(byId['33333333-3333-3333-3333-333333333333'].lifecycle_status, 'deleted');
 
-  // no access grants
+  // active export record is provisioned; inactive/deleted are not; no sessions created
   const after = await countsTables();
-  for (const k of Object.keys(before)) assert.equal(after[k], before[k], k);
+  assert.equal(after.connect_principals, before.connect_principals + 1);
+  assert.equal(after.external_identities, before.external_identities + 1);
+  assert.equal(after.workspace_memberships, before.workspace_memberships + 1);
+  assert.equal(after.auth_sessions, before.auth_sessions);
 });
 
 test('duplicate export is idempotent', async () => {
