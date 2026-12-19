@@ -45,6 +45,7 @@ services:
     environment:
       NODE_ENV: production
       TZ: ${TZ:-Asia/Kolkata}
+      EXTRA_ORIGINS: "${EXTRA_ORIGINS:-https://hrms.sellspark.in,https://sparkcrm.sellspark.in}"
       DB_HOST: meeting-db
       DB_PORT: 3306
       # Browser-facing secure WebSocket URL. Temporary shared hostname:
