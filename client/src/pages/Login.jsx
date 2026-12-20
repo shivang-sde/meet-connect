@@ -7,7 +7,7 @@
 // does not take the last user's theme, 3D look or dark mode.
 // ─────────────────────────────────────────────────────────────
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { ArrowRight, Eye, EyeOff, Loader2, Lock, Mail, ShieldCheck } from 'lucide-react';
@@ -23,7 +23,8 @@ const write = (k, v) => { try { if (v) localStorage.setItem(k, v); else localSto
 const afterLogin = (location) => { const f = location.state?.from; return f?.pathname ? `${f.pathname}${f.search || ''}${f.hash || ''}` : '/chatapp'; };
 
 export default function Login() {
-  const { login, verifyMfa, selectWorkspace, logout, isAuthenticated, loading, user } = useAuth();
+  const { login, verifyMfa, selectWorkspace, logout, isAuthenticated, loading, user, exchangeHandoff } = useAuth();
+  const [handoffBusy, setHandoffBusy] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
   const saved = read(EMAIL_KEY);
@@ -45,6 +46,19 @@ export default function Login() {
   // say so instead of bouncing to an app that will refuse every request.
   // A platform administrator may legitimately have no customer workspace.
   const noWorkspace = isAuthenticated && !picking && !user?.workspace && !isPlatformAdmin;
+
+  // Complete a source (HRMS or CRM) handoff when the URL carries a token.
+  useEffect(() => {
+    if (loading || isAuthenticated) return;
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get('handoffToken') || params.get('token');
+    const source = params.get('source') === 'crm' ? 'crm' : 'hrms';
+    if (!token) return;
+    setHandoffBusy(true);
+    exchangeHandoff(token, source)
+      .then(() => { setHandoffBusy(false); navigate(afterLogin(location), { replace: true }); })
+      .catch((err) => { setHandoffBusy(false); toast.error(err?.response?.data?.message || 'Source sign-in failed'); });
+  }, [loading, isAuthenticated]);
 
   if (!loading && isAuthenticated && !picking && !noWorkspace) {
     return <Navigate to={isPlatformAdmin ? '/admin/crm' : afterLogin(location)} replace />;
@@ -187,6 +201,13 @@ export default function Login() {
             <button type="submit" disabled={busy} className={BUTTON} style={BUTTON_BG}>
               {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : null}{busy ? 'Signing in…' : 'Sign in'}{!busy && <ArrowRight className="h-5 w-5" />}
             </button>
+            <div className="relative my-2 text-center text-[0.8125rem] text-slate-400">
+              <span className="bg-white/0 px-2">or sign in with your source account</span>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <button type="button" disabled={handoffBusy} onClick={() => { window.location.href = `${import.meta.env.VITE_HRMS_URL || 'https://hrms.sellspark.in'}/login?returnTo=${encodeURIComponent(window.location.origin + '/login?source=hrms')}`; }} className="rounded-xl border border-slate-200 bg-white/80 px-3 py-2.5 text-[0.875rem] font-semibold text-slate-700 hover:bg-slate-50">HRMS</button>
+              <button type="button" disabled={handoffBusy} onClick={() => { window.location.href = `${import.meta.env.VITE_CRM_URL || 'https://sparkcrm.sellspark.in'}/login?returnTo=${encodeURIComponent(window.location.origin + '/login?source=crm')}`; }} className="rounded-xl border border-slate-200 bg-white/80 px-3 py-2.5 text-[0.875rem] font-semibold text-slate-700 hover:bg-slate-50">CRM</button>
+            </div>
           </form>
         ))}
       </LoginShell>

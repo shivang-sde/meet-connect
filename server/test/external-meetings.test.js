@@ -315,7 +315,7 @@ test('a revoked credential is refused on the v1 routes', async () => {
 
 test('an expired credential is refused on the v1 routes', async () => {
   const src = await setupSource({ system: 'CRM' });
-  await h.pool.execute('UPDATE integration_service_credentials SET expires_at = NOW() - INTERVAL 1 MINUTE WHERE id = ?', [src.cred.id]);
+  await h.pool.execute('UPDATE integration_service_credentials SET expires_at = UTC_TIMESTAMP() - INTERVAL 1 MINUTE WHERE id = ?', [src.cred.id]);
   const res = await post(src.cred.credential, attachUser(src, meetingBody()));
   assert.equal(res.status, 401);
 });

@@ -22,6 +22,12 @@ export const authApi = {
   selectWorkspace: (workspaceId) => api.post('/auth/workspace', { workspaceId }),
 };
 
+// ── Source handoff (HRMS / CRM) ─────────────────────────────
+export const connectApi = {
+  exchangeHandoff: (token) => api.post('/connect/exchange-handoff', { token }),
+  exchangeCrmHandoff: (token) => api.post('/connect/exchange-crm-handoff', { token }),
+};
+
 // ── People ───────────────────────────────────────────────────
 export const peopleApi = {
   photoUrl: (userId) => `${api.defaults.baseURL}/people/${userId}/photo`,

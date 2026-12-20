@@ -433,7 +433,7 @@ test('device disconnect voids control; reconnect requires fresh consent', async 
 test('an expired view consent request expires the session and mints nothing', async () => {
   const src = await setup();
   const { ref } = await createSession(src);
-  await h.pool.execute("UPDATE remote_sessions SET consent_expires_at = NOW() - INTERVAL 1 MINUTE WHERE external_remote_ref = ?", [ref]);
+  await h.pool.execute("UPDATE remote_sessions SET consent_expires_at = UTC_TIMESTAMP() - INTERVAL 1 MINUTE WHERE external_remote_ref = ?", [ref]);
 
   const read = await get(src.cred.credential, REF(ref));
   assert.equal(read.body.data.status, 'EXPIRED');
@@ -447,7 +447,7 @@ test('an expired control consent falls back to view-only and needs a fresh reque
   const src = await setup();
   const ref = await toViewActive(src);
   await post(src.cred.credential, `${REF(ref)}/control-request`, { sourceUserId: src.requester });
-  await h.pool.execute("UPDATE remote_sessions SET control_consent_expires_at = NOW() - INTERVAL 1 MINUTE WHERE external_remote_ref = ?", [ref]);
+  await h.pool.execute("UPDATE remote_sessions SET control_consent_expires_at = UTC_TIMESTAMP() - INTERVAL 1 MINUTE WHERE external_remote_ref = ?", [ref]);
 
   const read = await get(src.cred.credential, REF(ref));
   assert.equal(read.body.data.status, 'VIEW_ACTIVE');

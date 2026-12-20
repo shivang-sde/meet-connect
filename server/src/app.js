@@ -60,6 +60,22 @@ app.use('/api/integration', require('./routes/integrationRoutes'));
 app.use('/api/service', require('./routes/serviceRoutes'));
 app.use('/api/remote', require('./routes/remoteRoutes'));    // Remote Desk native consent/input checks (Phase 5.6)
 
+const path = require('path');
+const fs = require('fs');
+const INSTALLER_NAME = 'Sellpark-Connect-Setup.exe';
+const installerPath = () => process.env.CONNECT_INSTALLER_PATH || path.resolve(__dirname, '..', '..', 'desktop', 'dist', INSTALLER_NAME);
+function serveInstaller(req, res) {
+  const name = path.basename(req.params.file || INSTALLER_NAME);
+  if (name !== INSTALLER_NAME) return res.status(404).json({ success: false, message: 'Installer not found' });
+  const file = installerPath();
+  if (!fs.existsSync(file)) return res.status(404).json({ success: false, message: 'Installer not found' });
+  res.type('application/x-msdownload');
+  res.set('Content-Disposition', `attachment; filename="${INSTALLER_NAME}"`);
+  res.sendFile(file);
+}
+app.get('/downloads/:file', serveInstaller);
+app.get('/api/downloads/:file', serveInstaller);
+
 app.use('*', (req, res) => res.status(404).json({ success: false, message: `Route not found: ${req.method} ${req.originalUrl}` }));
 app.use(errorHandler);
 

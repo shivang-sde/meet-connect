@@ -12,7 +12,7 @@
 // ─────────────────────────────────────────────────────────────
 
 import { createContext, useContext, useState, useEffect } from 'react';
-import { authApi } from '../api/endpoints';
+import { authApi, connectApi } from '../api/endpoints';
 import { onChat } from '../chat/chatSocket';
 
 // 1. Create the context (empty placeholder)
@@ -75,6 +75,13 @@ export function AuthProvider({ children }) {
     return res.data.data.user;
   }
 
+  // Sign in through a verified HRMS or CRM handoff token.
+  async function exchangeHandoff(token, source = 'hrms') {
+    const res = source === 'crm' ? await connectApi.exchangeCrmHandoff(token) : await connectApi.exchangeHandoff(token);
+    setUser(res.data.data.user);
+    return res.data.data;
+  }
+
   // Sign-in step 2: authenticator code (or backup code)
   async function verifyMfa(mfaToken, code) {
     const res = await authApi.mfaVerify(mfaToken, code);
@@ -119,6 +126,7 @@ export function AuthProvider({ children }) {
     loading,
     refreshUser,
     login,
+    exchangeHandoff,
     verifyMfa,
     selectWorkspace,
     logout,

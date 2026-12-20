@@ -33,6 +33,7 @@ export default defineConfig({
       // live updates (socket.io WebSocket) — must come before /api
       '/api/socket': { target: API, ws: true, changeOrigin: true },
       '/api': { target: API, changeOrigin: true, secure: false },
+      '/downloads': { target: API, changeOrigin: true, secure: false },
     },
   },
 });

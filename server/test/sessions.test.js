@@ -77,7 +77,7 @@ test('an unknown session, a revoked one and an expired one are all refused', asy
 
   const p3 = await h.makePrincipal({ email: h.unique('exp') });
   const s3 = await h.sessions.issue({ principalId: p3.id });
-  await h.pool.query('UPDATE auth_sessions SET expires_at = DATE_SUB(NOW(), INTERVAL 1 MINUTE) WHERE id = ?', [s3.sessionId]);
+  await h.pool.query('UPDATE auth_sessions SET expires_at = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 MINUTE) WHERE id = ?', [s3.sessionId]);
   const r3 = await refreshWith(s3.refreshToken);
   assert.equal(r3.status, 401);
   assert.equal(r3.body.code, 'SESSION_EXPIRED');

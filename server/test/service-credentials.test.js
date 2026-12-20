@@ -91,7 +91,7 @@ test('a revoked credential is refused', async () => {
 
 test('an expired credential is refused', async () => {
   const c = await credentials.issue({ sourceSystem: 'HRMS', sourceTenantId: HRMS_TENANT });
-  await h.pool.execute('UPDATE integration_service_credentials SET expires_at = NOW() - INTERVAL 1 MINUTE WHERE id = ?', [c.id]);
+  await h.pool.execute('UPDATE integration_service_credentials SET expires_at = UTC_TIMESTAMP() - INTERVAL 1 MINUTE WHERE id = ?', [c.id]);
   assert.equal((await withCredential(c.credential)).status, 401);
 });
 

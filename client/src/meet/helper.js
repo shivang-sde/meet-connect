@@ -19,7 +19,7 @@ import { HRMS_URL } from '../utils/connectMode';
 const MEET_URL = 'https://meet.sellspark.in';
 export const HELPER_DOWNLOAD = `${MEET_URL}/downloads/SellsparkHelperSetup.exe`;
 // Sellspark for Windows — one install: the app, and take control (also for HRMS in a browser while it runs)
-export const DESKTOP_DOWNLOAD = `${MEET_URL}/downloads/Sellspark-Connect-Setup.exe`;
+export const DESKTOP_DOWNLOAD = import.meta.env.VITE_CONNECT_SETUP_URL || '/downloads/Sellspark-Connect-Setup.exe';
 
 // Open an installer link only when the file really exists (not an HTML fallback).
 export async function openInstallerDownload(url) {

@@ -147,7 +147,7 @@ async function saveResponse(m, inv, response, personName) {
   if (!host) return true;
   const base = ['client_admin', 'client_user'].includes(host.role) ? '/portal/chat' : host.role === 'intern' ? '/intern/chat' : '/chat';
   notify.createNotification({ workspaceId: m.workspace_id, userId: host.id, type: 'meeting', title: `${personName} ${RESPONSE_WORD[response]}: ${m.title}`, message: when, link: `${base}?tab=meetings&meet=${m.code}`, entityType: 'meeting', entityId: null });
-  require('../services/mailTemplate').send('meeting.response', host.email, { first_name: host.first_name, person: personName, answer: RESPONSE_WORD[response], title: m.title, when }, { url: `${base}?tab=meetings&meet=${m.code}` }).catch(() => {});
+  require('../services/mailTemplate').send('meeting.response', host.email, { first_name: host.first_name, person: personName, answer: RESPONSE_WORD[response], title: m.title, when }, { url: `${base}?tab=meetings&meet=${m.code}` }).catch((e) => { console.warn('[meeting response email] failed:', e && e.message); });
   return true;
 }
 async function rsvpOf(token) {
@@ -211,9 +211,12 @@ async function invite(m, { to, name, token, startsAt, cancelled = false }) {
     link_note: token ? 'This link is personal — please don’t share it. Open it a minute early in Chrome, Edge or Safari to check your camera and microphone.'
       : 'Not signed in to Allatone? On the meeting page, enter your name and this email address — we’ll email you a code to join.',
   };
-  await require('../services/mailTemplate').send(cancelled ? 'meeting.invite:cancelled' : 'meeting.invite', to, vars,
-    { rows, url: cancelled ? '' : link, html: !cancelled && startsAt && to ? rsvpButtons(m, to) : '', attachments: startsAt ? [{ name: cancelled ? 'cancel.ics' : 'invite.ics', contentType: `text/calendar; method=${cancelled ? 'CANCEL' : 'REQUEST'}`, content: ics(m, startsAt, link, cancelled) }] : [] },
-  ).catch(() => {});
+  try {
+    await require('../services/mailTemplate').send(cancelled ? 'meeting.invite:cancelled' : 'meeting.invite', to, vars,
+      { rows, url: cancelled ? '' : link, html: !cancelled && startsAt && to ? rsvpButtons(m, to) : '', attachments: startsAt ? [{ name: cancelled ? 'cancel.ics' : 'invite.ics', contentType: `text/calendar; method=${cancelled ? 'CANCEL' : 'REQUEST'}`, content: ics(m, startsAt, link, cancelled) }] : [] });
+  } catch (e) {
+    console.warn('[meeting invite email] failed for recipient (masked):', String(to || '').replace(/(^.).*(@.*)$/, '$1***$2'), ':', e && e.message);
+  }
 }
 
 // ═══════════════════════════════════════════════════════════
