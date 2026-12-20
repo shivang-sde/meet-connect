@@ -10,6 +10,8 @@ const { pool } = require('../config/db');
 const identity = require('./identityService');
 const workspaces = require('./workspaceService');
 const sessions = require('./sessionService');
+const companyMappings = require('./companyMappingService');
+const recon = require('./identityReconciliation');
 const { AppError } = require('../middleware/errorHandler');
 const { WORKSPACE_ROLES } = require('../config/workspace');
 
@@ -64,9 +66,9 @@ async function resolveSourceTenant(externalTenantId) {
 }
 
 async function linkedWorkspaceId(sourceTenantId) {
-  const [[row]] = await pool.query(
-    'SELECT workspace_id FROM workspace_source_links WHERE source_tenant_id = ?', [sourceTenantId]);
-  return row ? row.workspace_id : null;
+  // Verified mapping wins; pending/revoked mapping blocks sync instead of
+  // silently using an old source link.
+  return companyMappings.resolveSyncWorkspace(sourceTenantId);
 }
 
 async function revokePrincipalAccess(principalId, reason) {
@@ -116,9 +118,13 @@ async function reconcileOne(sourceTenant, workspaceId, record, orgSuspended) {
     return result;
   }
 
-  if (existing) {
+      if (existing) {
     const principal = await identity.get(existing.principal_id);
     if (principal) {
+      // Track per-source active state for shared principals.
+      await pool.execute(
+        'UPDATE external_identities SET source_active = ? WHERE source_tenant_id = ? AND source_user_id = ?',
+        [active && rolePolicy.eligible ? 1 : 0, sourceTenant.id, sourceUserId]).catch(() => {});
       if (active && rolePolicy.eligible) {
         if (principal.status !== 'active') {
           await identity.setStatus(existing.principal_id, 'active').catch(() => {});
@@ -138,13 +144,20 @@ async function reconcileOne(sourceTenant, workspaceId, record, orgSuspended) {
           }
         }
       } else {
-        // Inactive/deleted, system account or unsupported role: revoke access.
+        // Inactive/deleted, system account or unsupported role: revoke access,
+        // unless another verified source in the same company still reports this
+        // identity active.
         const reason = !active ? 'source_inactive' : (rolePolicy.reason || 'source_role_ineligible');
-        await revokePrincipalAccess(existing.principal_id, reason);
-        result.suspended = true;
-        if (workspaceId) {
-          await revokeMembershipsForPrincipalInWorkspace(existing.principal_id, workspaceId, reason);
-          result.revokedMembership = true;
+        const counterpartActive = await recon.hasActiveCounterpartSource(existing.principal_id, sourceTenant.id);
+        if (!counterpartActive) {
+          await revokePrincipalAccess(existing.principal_id, reason);
+          result.suspended = true;
+          if (workspaceId) {
+            await revokeMembershipsForPrincipalInWorkspace(existing.principal_id, workspaceId, reason);
+            result.revokedMembership = true;
+          }
+        } else {
+          result.updated = true;
         }
       }
     }
@@ -157,32 +170,81 @@ async function reconcileOne(sourceTenant, workspaceId, record, orgSuspended) {
     return result;
   }
 
-  // create new principal + verified identity (HRMS is authoritative)
-  const email = String(record.workEmail || record.work_email || '').trim().toLowerCase();
+  const email = recon.normalizeEmail(record.workEmail || record.work_email);
   if (!email || !email.includes('@')) {
     throw new AppError('workEmail is required to provision a principal', 400);
   }
   const displayName = String(record.displayName || record.display_name || '').trim();
-  const principal = await identity.create({
-    email,
-    displayName: displayName || email,
-    password: null,
-    independent: false,
-  });
-  await identity.setStatus(principal.id, active ? 'active' : 'suspended').catch(() => {});
 
-  await pool.execute(
-    `INSERT INTO external_identities (id, source_tenant_id, source_user_id, principal_id, verification_status, verification_method, verified_at, verified_by)
-     VALUES (?, ?, ?, ?, 'verified', 'directory_sync', NOW(), NULL)`,
-    [require('uuid').v4(), sourceTenant.id, sourceUserId.slice(0, 191), principal.id]);
+  const principalId = await recon.withLock(`hrms:${workspaceId || 'none'}:${email}`, async () => {
+    // Reuse an existing principal from the same verified company when the same
+    // email is already verified in the counterpart (CRM) source. Never merge
+    // across workspaces or unverified identities.
+    let candidate = await recon.verifiedCounterpartPrincipal({
+      email, workspaceId, sourceTenantId: sourceTenant.id, currentSystem: 'HRMS',
+    });
+    if (!candidate) {
+      // Fall back to an existing verified identity in this same source tenant.
+      const [[same]] = await pool.query(
+        `SELECT principal_id FROM external_identities
+          WHERE source_tenant_id = ? AND source_user_id = ? AND verification_status = 'verified'`,
+        [sourceTenant.id, sourceUserId]);
+      if (same) candidate = same.principal_id;
+    }
+    if (candidate) {
+      await recon.linkExternalIdentityIfMissing({ sourceTenantId: sourceTenant.id, sourceUserId, principalId: candidate, sourceActive: active });
+      await pool.execute('UPDATE external_identities SET source_active = ? WHERE source_tenant_id = ? AND source_user_id = ?', [active ? 1 : 0, sourceTenant.id, sourceUserId]).catch(() => {});
+      return candidate;
+    }
+    // Preserve the original single-source rule: the same email cannot be used
+    // twice within one source tenant, even though emails are no longer globally
+    // unique across companies.
+    const [[dupInSource]] = await pool.query(
+      `SELECT p.id FROM connect_principals p
+         JOIN external_identities e ON e.principal_id = p.id
+        WHERE e.source_tenant_id = ? AND p.email = ? LIMIT 1`,
+      [sourceTenant.id, email]);
+    if (dupInSource) {
+      throw new AppError('That email address is already used by another Connect account', 409);
+    }
+    const principal = await identity.create({
+      email,
+      displayName: displayName || email,
+      password: null,
+      independent: false,
+      uniqueEmail: false,
+    });
+    await identity.setStatus(principal.id, active ? 'active' : 'suspended').catch(() => {});
+    await pool.execute(
+      `INSERT INTO external_identities (id, source_tenant_id, source_user_id, principal_id, verification_status, source_active, verification_method, verified_at, verified_by)
+       VALUES (?, ?, ?, ?, 'verified', ?, 'directory_sync', NOW(), NULL)`,
+      [require('uuid').v4(), sourceTenant.id, sourceUserId.slice(0, 191), principal.id, active ? 1 : 0]);
+    return principal.id;
+  });
+
+  const principal = await identity.get(principalId);
+  if (active && principal && principal.status !== 'active') {
+    await identity.setStatus(principalId, 'active').catch(() => {});
+  }
+  if (!active) {
+    const counterpartActive = await recon.hasActiveCounterpartSource(principalId, sourceTenant.id);
+    if (!counterpartActive) {
+      await revokePrincipalAccess(principalId, 'source_inactive');
+      result.suspended = true;
+    }
+  }
 
   // provision membership to linked workspace (active only if source active)
   if (workspaceId) {
     try {
+      const current = await workspaces.membership(principalId, workspaceId, { fresh: true });
+      const keepAdmin = current?.role === WORKSPACE_ROLES.WORKSPACE_ADMIN
+        && rolePolicy.role === WORKSPACE_ROLES.MEMBER;
+      const effectiveRole = keepAdmin ? WORKSPACE_ROLES.WORKSPACE_ADMIN : rolePolicy.role;
       await workspaces.addMember({
         workspaceId,
-        principalId: principal.id,
-        role: rolePolicy.role,
+        principalId,
+        role: effectiveRole,
         status: active ? 'active' : 'revoked',
       });
     } catch (e) {
@@ -239,9 +301,13 @@ async function reconcileSnapshot({ sourceTenantId: externalTenantId, records, co
     for (const row of existingIds) {
       if (seen.has(String(row.source_user_id))) continue;
       missing++;
-      await revokePrincipalAccess(row.principal_id, 'source_missing');
-      if (workspaceId) {
-        await revokeMembershipsForPrincipalInWorkspace(row.principal_id, workspaceId, 'source_missing');
+      await pool.execute('UPDATE external_identities SET source_active = 0 WHERE source_tenant_id = ? AND source_user_id = ?', [sourceTenant.id, row.source_user_id]).catch(() => {});
+      const counterpartActive = await recon.hasActiveCounterpartSource(row.principal_id, sourceTenant.id);
+      if (!counterpartActive) {
+        await revokePrincipalAccess(row.principal_id, 'source_missing');
+        if (workspaceId) {
+          await revokeMembershipsForPrincipalInWorkspace(row.principal_id, workspaceId, 'source_missing');
+        }
       }
     }
   }

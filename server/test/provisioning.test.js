@@ -73,9 +73,15 @@ test('both sources can be provisioned together, and a second source linked later
 
   // a second source, added later, through the workspace-scoped admin route
   const wsId = res.body.data.workspace.id;
-  const owner = await h.makePrincipal({ email: h.unique('later-owner') });
+  const owner = await h.makePrincipal({ email: h.unique('later-owner'), platformAdmin: true });
   await h.addMember(wsId, owner.id, 'WORKSPACE_ADMIN');
   const ownerCookies = await h.cookiesFor(owner, wsId);
+  // Establish a verified company mapping before the cross-source link (new contract).
+  const cm = require('../src/services/companyMappingService');
+  const crmReg = await h.workspaces.registerCrmSourceTenant({ sourceTenantId: 'crm-tenant-later' });
+  const [hrmsSrc] = await h.workspaces.listSources(wsId);
+  const mapping = await cm.create({ workspaceId: wsId, hrmsSourceTenantId: hrmsSrc.source_tenant_id, crmSourceTenantId: crmReg.id });
+  await cm.verify({ mappingId: mapping.id, method: 'admin_verified' });
   const later = await h.request(h.app).post(`/api/workspaces/${wsId}/sources`)
     .set('Cookie', ownerCookies.header).send({ sourceSystem: 'CRM', sourceTenantId: 'crm-tenant-later' });
   assert.equal(later.status, 201, JSON.stringify(later.body));

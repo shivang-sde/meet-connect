@@ -15,8 +15,15 @@
 //   - Duplicate delivery is safe via the receiver's batch idempotency.
 // ─────────────────────────────────────────────────────────────
 
+const syncState = require('./directorySyncState');
+
 let exportJobEnabled = false;
 let timer = null;
+
+// One in-flight export operation at a time. CRM export is a single-tenant
+// operation per Connect instance, so concurrent callers share the same run
+// instead of fetching and reconciling overlapping snapshots.
+let inFlightExport = null;
 
 function env(name, fallback) {
   const v = process.env[name];
@@ -105,10 +112,18 @@ async function deliverBatch(cfg, payload) {
   return res.json();
 }
 
-async function syncCrmExport(reason) {
-  if (!exportJobEnabled) {
+async function syncCrmExport(reason, options = {}) {
+  const force = !!(options && options.force);
+  if (!exportJobEnabled && !force) {
     return null;
   }
+
+  // Share one in-flight operation among concurrent callers.
+  if (inFlightExport) {
+    return inFlightExport;
+  }
+
+  const run = (async () => {
   const cfg = config();
 
   const result = { reason, status: 'failed', snapshotId: null, records: 0, pages: 0, tenantId: null, error: null };
@@ -192,19 +207,24 @@ async function syncCrmExport(reason) {
     result.records = totalRecords;
     result.tenantId = tenantId;
     console.error('CRM export job error:', e.message);
+    if (tenantId) {
+      try {
+        const internalId = await syncState.tenantRowId('CRM', tenantId);
+        if (internalId) await syncState.markFailed(internalId, result.error);
+      } catch { /* status update is best effort; the pending request stays */ }
+    }
     return result;
   }
+  })();
+
+  inFlightExport = run;
+  run.finally(() => { if (inFlightExport === run) inFlightExport = null; });
+  return run;
 }
 
 // Manual trigger that bypasses the enabled flag (still requires config).
-async function runCrmExport(reason = 'manual') {
-  const wasEnabled = exportJobEnabled;
-  exportJobEnabled = true;
-  try {
-    return await syncCrmExport(reason);
-  } finally {
-    exportJobEnabled = wasEnabled;
-  }
+async function runCrmExport(reason = 'manual', options = {}) {
+  return syncCrmExport(reason, { ...options, force: true });
 }
 
 module.exports = { initCrmExportJob, syncCrmExport, runCrmExport, isExportJobEnabled };

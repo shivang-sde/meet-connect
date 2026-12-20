@@ -25,6 +25,14 @@ const CONNECT_MEMBER_PERMISSIONS = [
   'meeting_recordings.view', 'meeting_recordings.create',
 ];
 
+// Collaboration keys every active workspace member gets, including HRMS/CRM-
+// provisioned members whose legacy HRMS `users` projection has no Connect
+// permission keys. Recording permissions are deliberately NOT included: they
+// stay with the role permission and company policy.
+const MEMBER_COLLAB_PERMISSIONS = [
+  'meetings.create', 'meetings.edit', 'meetings.notify',
+];
+
 async function getAccess(userId) {
   const hit = cache.get(userId);
   if (hit && Date.now() - hit.at < TTL_MS) return hit.access;
@@ -64,4 +72,4 @@ async function getAccess(userId) {
 function invalidateUser(userId) { if (userId) cache.delete(userId); else cache.clear(); }
 const can = (req, key) => !!req.user?.permissions?.has(key);
 
-module.exports = { getAccess, invalidateUser, can, CONNECT_MEMBER_PERMISSIONS };
+module.exports = { getAccess, invalidateUser, can, CONNECT_MEMBER_PERMISSIONS, MEMBER_COLLAB_PERMISSIONS };

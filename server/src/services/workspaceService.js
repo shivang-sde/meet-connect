@@ -16,6 +16,7 @@ const { pool } = require('../config/db');
 const { AppError } = require('../middleware/errorHandler');
 const audit = require('./auditService');
 const identity = require('./identityService');
+const companyMappings = require('./companyMappingService');
 const {
   WORKSPACE_ROLES, isWorkspaceRole, MEMBERSHIP_STATUS, SOURCE_SYSTEMS, LEGACY_WORKSPACE_ID,
 } = require('../config/workspace');
@@ -240,6 +241,18 @@ async function linkCrmSourceTenant({ workspaceId, sourceTenantId, actorPrincipal
   if (!ext || ext.length > 191) throw new AppError('A source tenant id is needed (1-191 chars)', 400);
   await requireWorkspace(workspaceId);
 
+  // Cross-source guard: linking a CRM source into a workspace that already has
+  // an HRMS source requires a verified, active company mapping.
+  const existingSources = await listSources(workspaceId);
+  const hrmsSource = existingSources.find((s) => s.source_system === 'HRMS');
+  if (hrmsSource) {
+    const [[crmTenant]] = await pool.query('SELECT id FROM source_tenants WHERE source_tenant_id = ? AND source_system = ?', [ext, 'CRM']);
+    const ok = await companyMappings.hasVerifiedCrossSource(workspaceId, hrmsSource.source_tenant_id, crmTenant?.id);
+    if (!ok) {
+      throw new AppError('A verified company mapping is required before linking sources across HRMS and CRM.', 409, 'company_mapping_not_verified');
+    }
+  }
+
   const [[tenant]] = await pool.query('SELECT id, source_system FROM source_tenants WHERE source_tenant_id = ? AND source_system = ?',
     [ext, 'CRM']);
   if (!tenant) throw new AppError('That CRM source tenant is not registered', 404);
@@ -293,6 +306,24 @@ async function linkSource({ workspaceId, sourceSystem, sourceTenantId, actorPrin
   const ext = String(sourceTenantId || '').trim();
   if (!ext || ext.length > 191) throw new AppError('A source tenant id is needed', 400);
   await requireWorkspace(workspaceId);
+
+  // Cross-source guard: adding a source of a different system than the ones
+  // already linked to this workspace requires a verified, active company
+  // mapping covering both tenants. Single-source and same-system links keep
+  // the legacy behaviour.
+  const existingSources = await listSources(workspaceId);
+  const otherSystem = system === 'HRMS' ? 'CRM' : 'HRMS';
+  const otherSource = existingSources.find((s) => s.source_system === otherSystem);
+  if (otherSource) {
+    const [[newTenant]] = await pool.query(
+      'SELECT id FROM source_tenants WHERE source_system = ? AND source_tenant_id = ?', [system, ext]);
+    const ok = await companyMappings.hasVerifiedCrossSource(
+      workspaceId, system === 'HRMS' ? newTenant?.id : otherSource.source_tenant_id,
+      system === 'CRM' ? newTenant?.id : otherSource.source_tenant_id);
+    if (!ok) {
+      throw new AppError('A verified company mapping is required before linking sources across HRMS and CRM.', 409, 'company_mapping_not_verified');
+    }
+  }
 
   const [[existing]] = await pool.query(
     `SELECT t.id, l.workspace_id
@@ -598,14 +629,74 @@ async function ensureHandoffWorkspace({ sourceSystem, sourceTenantExternalId, su
     throw new AppError('Your organisation is not active.', 403, 'tenant_not_linked');
   }
 
-  // 2. look up or (for an eligible administrator) create the single workspace
-  let link = await getSourceLink(sourceTenant.id);
-  let workspaceId = link ? link.workspace_id : null;
-  if (!workspaceId) {
-    if (!isAdmin) {
-      throw new AppError('Your organisation is not linked to any Connect workspace.', 403, 'tenant_not_linked');
+  // 2. Resolve the shared workspace.
+  //    a) A company mapping for this source tenant takes precedence. Verified+active
+  //       uses its workspace. Any other mapping status fails safely (no fall-through).
+  //    b) Otherwise a genuinely legacy source tenant with a workspace link reuses it.
+  //    c) Otherwise only an eligible admin may bootstrap (and only if no mapping exists).
+  let workspaceId = null;
+  const existingMapping = await companyMappings.getForSourceTenant(sourceTenant.id);
+  if (existingMapping) {
+    if (existingMapping.verification_status === 'verified' && existingMapping.status === 'active' && existingMapping.workspace_id) {
+      workspaceId = existingMapping.workspace_id;
+      try { await companyMappings.ensureLinksForMapping(existingMapping); } catch (e) { /* non-fatal */ }
+    } else {
+      throw new AppError('Your company mapping is not verified. An administrator must complete company linking before Connect can be used.', 403, 'company_mapping_not_verified');
     }
-    workspaceId = await createWorkspaceAndLink(system, ext, sourceTenant.id);
+  } else {
+    const link = await getSourceLink(sourceTenant.id);
+    if (link) workspaceId = link.workspace_id;
+    if (!workspaceId) {
+      if (!isAdmin) {
+        throw new AppError('Your organisation is not linked to any Connect workspace.', 403, 'tenant_not_linked');
+      }
+      workspaceId = await createWorkspaceAndLink(system, ext, sourceTenant.id);
+      let mappingOk = false;
+      try {
+        const m = await companyMappings.create({
+          workspaceId,
+          hrmsSourceTenantId: system === 'HRMS' ? sourceTenant.id : null,
+          crmSourceTenantId: system === 'CRM' ? sourceTenant.id : null,
+          actorPrincipalId: null,
+        });
+        await companyMappings.verify({ mappingId: m.id, actorPrincipalId: null, method: 'bootstrap_handoff', ip });
+        mappingOk = true;
+      } catch (e) {
+        // A concurrent bootstrap may have won the unique key. Re-read the
+        // mapping and continue only when it is verified and active; never
+        // continue into an unverified workspace.
+        let existing = await companyMappings.getForSourceTenant(sourceTenant.id);
+        if (existing?.status === 'active' && existing.verification_status === 'verified' && existing.workspace_id) {
+          workspaceId = existing.workspace_id;
+          mappingOk = true;
+        } else if (existing?.status === 'active' && existing.verification_status === 'pending' && existing.workspace_id === workspaceId) {
+          // The concurrent bootstrap created the same single-source mapping for
+          // this same workspace. Verifying it is the same bootstrap step, not a
+          // cross-source approval; never touch a mapping with another source.
+          const singleSource = system === 'HRMS'
+            ? existing.hrms_source_tenant_id === sourceTenant.id && !existing.crm_source_tenant_id
+            : existing.crm_source_tenant_id === sourceTenant.id && !existing.hrms_source_tenant_id;
+          if (singleSource) {
+            try {
+              const verified = await companyMappings.verify({ mappingId: existing.id, actorPrincipalId: null, method: 'bootstrap_handoff', ip });
+              if (verified?.status === 'active' && verified.verification_status === 'verified') {
+                workspaceId = verified.workspace_id;
+                mappingOk = true;
+              }
+            } catch (verifyErr) {
+              existing = await companyMappings.getForSourceTenant(sourceTenant.id);
+              if (existing?.status === 'active' && existing.verification_status === 'verified' && existing.workspace_id) {
+                workspaceId = existing.workspace_id;
+                mappingOk = true;
+              }
+            }
+          }
+        }
+      }
+      if (!mappingOk) {
+        throw new AppError('Your company mapping could not be verified. An administrator must complete company linking before Connect can be used.', 403, 'company_mapping_not_verified');
+      }
+    }
   }
 
   // 3. create or reuse the source identity and principal

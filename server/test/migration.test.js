@@ -78,6 +78,10 @@ test('the migrations apply to a pre-workspace database in order', async () => {
   const [ws] = await q('SELECT id, name, status FROM connect_workspaces WHERE id = ?', [LEGACY_WORKSPACE_ID]);
   assert.equal(ws.name, 'Allatone (legacy)');
   assert.equal(ws.status, 'active');
+  const [cm] = await q("SHOW TABLES LIKE 'company_mappings'");
+  assert.ok(cm, 'migration 013 creates company_mappings');
+  const [dss] = await q("SHOW TABLES LIKE 'directory_sync_state'");
+  assert.ok(dss, 'migration 013 creates directory_sync_state');
 });
 
 test('every legacy person keeps their id and becomes a plain member of the legacy workspace', async () => {

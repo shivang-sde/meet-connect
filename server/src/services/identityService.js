@@ -49,11 +49,13 @@ async function emailTaken(email, exceptId = null) {
 // `conn` lets provisioning create a principal inside its own transaction; the
 // duplicate check and the read-back then use that same connection, so they see
 // the row before it is committed (and disappear with it if it rolls back).
-async function create({ email, displayName = '', password = null, independent = true, isPlatformAdmin = false }, conn = pool) {
+async function create({ email, displayName = '', password = null, independent = true, isPlatformAdmin = false, uniqueEmail = true }, conn = pool) {
   const addr = normEmail(email);
   if (!addr || !addr.includes('@')) throw new AppError('A valid email address is needed', 400);
-  const [[dup]] = await conn.query('SELECT id FROM connect_principals WHERE email = ? LIMIT 1', [addr]);
-  if (dup) throw new AppError('That email address is already used by another Connect account', 409);
+  if (uniqueEmail) {
+    const [[dup]] = await conn.query('SELECT id FROM connect_principals WHERE email = ? LIMIT 1', [addr]);
+    if (dup) throw new AppError('That email address is already used by another Connect account', 409);
+  }
   let hash = null;
   if (independent) {
     assertPassword(password);
@@ -199,6 +201,7 @@ async function verifiedPrincipalFor(sourceTenantId, sourceUserId) {
 
 module.exports = {
   get, create, setPassword, verifyPassword, setStatus, setPlatformAdmin, emailTaken,
+  normalizeEmail: normEmail,
   linkExternal, getIdentity, listExternal, setIdentityVerification, removeIdentity, registerCrmIdentity, verifiedPrincipalFor,
   MIN_PASSWORD,
 };

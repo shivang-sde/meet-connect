@@ -13,6 +13,7 @@ const { authenticate } = require('../middleware/auth');
 const { requirePlatformAdmin } = require('../middleware/workspace');
 const c = require('../controllers/workspaceController');
 const crm = require('../controllers/crmAdminController');
+const cmc = require('../controllers/companyMappingController');
 
 const router = Router();
 
@@ -56,5 +57,17 @@ router.patch('/identities/:id', c.adminVerifyIdentity);
 router.delete('/identities/:id', c.adminRemoveIdentity);
 
 router.get('/audit', c.adminAudit);
+
+// Company mapping (explicit, auditable HRMS+CRM → one workspace)
+router.get('/company-mappings', cmc.list);
+router.post('/company-mappings', cmc.create);
+router.get('/company-mappings/:id', cmc.getOne);
+router.post('/company-mappings/:id/verify', cmc.verify);
+router.post('/company-mappings/:id/revoke', cmc.revoke);
+router.post('/company-mappings/:id/workspace', cmc.linkWorkspace);
+router.post('/company-mappings/:id/source', cmc.linkSource);
+router.post('/company-mappings/:id/correct', cmc.correct);
+router.get('/company-mappings/:id/sync-status', cmc.syncStatus);
+router.post('/company-mappings/:id/sync', cmc.retrySync);
 
 module.exports = router;

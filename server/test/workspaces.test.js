@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const h = require('./helpers');
+const cm = require('../src/services/companyMappingService');
 
 test.before(async () => { await h.ensureSchema(); });
 test.after(async () => { await h.close(); });
@@ -9,10 +10,15 @@ test.after(async () => { await h.close(); });
 test('a workspace can be provisioned with HRMS only, CRM only, or both', async () => {
   const hrmsOnly = await h.makeWorkspace('HRMS only', [{ system: 'HRMS', tenantId: `hrms-${Date.now()}-a` }]);
   const crmOnly = await h.makeWorkspace('CRM only', [{ system: 'CRM', tenantId: `crm-${Date.now()}-a` }]);
-  const both = await h.makeWorkspace('Both', [
-    { system: 'HRMS', tenantId: `hrms-${Date.now()}-b` },
-    { system: 'CRM', tenantId: `crm-${Date.now()}-b` },
-  ]);
+  // A cross-source workspace requires a verified company mapping before the
+  // second source can be linked (new contract).
+  const hrmsExtB = `hrms-${Date.now()}-b`;
+  const crmExtB = `crm-${Date.now()}-b`;
+  const both = await h.makeWorkspace('Both', [{ system: 'HRMS', tenantId: hrmsExtB }]);
+  const crmReg = await h.workspaces.registerCrmSourceTenant({ sourceTenantId: crmExtB });
+  const [hrmsB] = await h.workspaces.listSources(both.id);
+  const mappingB = await cm.create({ workspaceId: both.id, hrmsSourceTenantId: hrmsB.source_tenant_id, crmSourceTenantId: crmReg.id });
+  await cm.verify({ mappingId: mappingB.id, method: 'admin_verified' });
 
   const h1 = await h.workspaces.listSources(hrmsOnly.id);
   const c1 = await h.workspaces.listSources(crmOnly.id);
@@ -26,7 +32,9 @@ test('a workspace can be provisioned with HRMS only, CRM only, or both', async (
 });
 
 test('a second source can be linked later without duplicating the workspace or the identities', async () => {
-  const ws = await h.makeWorkspace('Grows later', [{ system: 'HRMS', tenantId: `hrms-${Date.now()}-c` }]);
+  const hrmsExt = `hrms-${Date.now()}-c`;
+  const crmExt = `crm-${Date.now()}-c`;
+  const ws = await h.makeWorkspace('Grows later', [{ system: 'HRMS', tenantId: hrmsExt }]);
   const p = await h.makePrincipal();
   await h.addMember(ws.id, p.id, 'MEMBER');
 
@@ -36,8 +44,13 @@ test('a second source can be linked later without duplicating the workspace or t
     principalId: p.id, sourceTenantId: hrms.source_tenant_id, sourceUserId: 'hrms-42', verified: true, verifiedBy: p.id,
   });
 
+  // Establish a verified company mapping before the cross-source link (new contract).
+  const crmReg = await h.workspaces.registerCrmSourceTenant({ sourceTenantId: crmExt });
+  const mapping = await cm.create({ workspaceId: ws.id, hrmsSourceTenantId: hrms.source_tenant_id, crmSourceTenantId: crmReg.id });
+  await cm.verify({ mappingId: mapping.id, method: 'admin_verified' });
+
   const before = (await h.workspaces.listAll()).length;
-  await h.workspaces.linkSource({ workspaceId: ws.id, sourceSystem: 'CRM', sourceTenantId: `crm-${Date.now()}-c` });
+  await h.workspaces.linkSource({ workspaceId: ws.id, sourceSystem: 'CRM', sourceTenantId: crmExt });
   const after = (await h.workspaces.listAll()).length;
 
   assert.equal(after, before, 'linking a source must not create a workspace');

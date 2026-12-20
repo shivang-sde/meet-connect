@@ -84,7 +84,10 @@ async function chatBase(userId) {
 }
 async function nameOf(userId) {
   const [[u]] = await pool.query("SELECT CONCAT(first_name, ' ', last_name) AS name FROM users WHERE id = ?", [userId]);
-  return u?.name || 'Someone';
+  if (u && String(u.name || '').trim()) return u.name;
+  // Synced CRM/source members have a principal but no HRMS users row.
+  const [[p]] = await pool.query('SELECT display_name, email FROM connect_principals WHERE id = ?', [userId]);
+  return (p && (p.display_name || p.email)) || 'Someone';
 }
 
 // a missed call → the bell (the person who was rung)
@@ -170,7 +173,9 @@ function attach(io, socket) {
   const ok = (ack, data) => typeof ack === 'function' && ack(data);
   const mine = (callId) => {
     const c = calls.get(String(callId || ''));
-    return c && c.members.get(me) && live(c.members.get(me)) ? c : null;
+    // A socket belongs to exactly one workspace; a call id from another
+    // workspace is never controllable through this connection.
+    return c && c.workspaceId === ws && c.members.get(me) && live(c.members.get(me)) ? c : null;
   };
   // tell everyone in the call (joined) — except one
   const toJoined = (c, event, data, except = null) => { for (const m of joined(c)) if (m.id !== except) toSocket(m.socket, event, data); };
@@ -219,6 +224,10 @@ function attach(io, socket) {
       if (rows[0].kind !== 'direct') return ok(ack, { error: 'Start a call from a 1-to-1 chat, then add people' });
       const calleeId = rows.find((r) => r.user_id !== me)?.user_id;
       if (!calleeId) return ok(ack, { error: 'Nobody to call' });
+      const [[calleeMember]] = await pool.query(
+        "SELECT 1 AS ok FROM workspace_memberships WHERE workspace_id = ? AND principal_id = ? AND status = 'active'",
+        [rows[0].workspace_id || ws, calleeId]);
+      if (!calleeMember) return ok(ack, { error: 'offline' });
       if (inCall(me)) return ok(ack, { error: 'You are already on a call' });
       const rt = require('./chatRealtime');
       const from = { id: me, name: await nameOf(me) };
@@ -243,11 +252,23 @@ function attach(io, socket) {
       if (!ids.length) return ok(ack, { error: 'Pick someone' });
       const stale = joined(c).filter((x) => !groupReady(x.socket));
       if (stale.length) return ok(ack, { error: `${stale.map((x) => (x.id === me ? 'Your' : `${x.name.split(' ')[0]}’s`)).join(', ')} Sellspark is an older version — close and reopen the app (or refresh the page) to add people to a call` });
-      const [rows] = await pool.query("SELECT id, CONCAT(first_name, ' ', last_name) AS name, role, is_active FROM users WHERE id IN (?)", [ids]);
+      const [rows] = await pool.query(
+        `SELECT u.id, CONCAT(u.first_name, ' ', u.last_name) AS name, u.role, u.is_active
+           FROM users u WHERE u.id IN (?)
+         UNION ALL
+         SELECT p.id, COALESCE(p.display_name, p.email) AS name, 'employee' AS role, IF(p.status = 'active', 1, 0) AS is_active
+           FROM connect_principals p
+          WHERE p.id IN (?) AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = p.id)`, [ids, ids]);
+      // Only active members of this call's workspace can be added.
+      const [memberRows] = await pool.query(
+        "SELECT principal_id FROM workspace_memberships WHERE workspace_id = ? AND principal_id IN (?) AND status = 'active'",
+        [c.workspaceId || ws, ids]);
+      const memberSet = new Set(memberRows.map((r) => r.principal_id));
+      const eligible = rows.filter((u) => memberSet.has(u.id));
       const rt = require('./chatRealtime');
       const inviter = { id: me, name: c.members.get(me).name };
       const added = []; const skipped = [];
-      for (const u of rows) {
+      for (const u of eligible) {
         const cur = c.members.get(u.id);
         if (cur && live(cur)) { skipped.push({ name: u.name, why: cur.state === 'ringing' ? 'already ringing' : 'already in the call' }); continue; }
         if (!u.is_active || ['client_admin', 'client_user', 'vendor'].includes(u.role)) { skipped.push({ name: u.name, why: 'can’t be added' }); continue; }

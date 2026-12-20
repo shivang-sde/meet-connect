@@ -11,6 +11,8 @@
 const { pool } = require('../config/db');
 const hrms = require('./hrms');
 const reconcile = require('./hrmsDirectoryReconcile');
+const companyMappings = require('./companyMappingService');
+const syncState = require('./directorySyncState');
 
 const EVERY_MS = 5 * 60 * 1000;
 const MAX_PAGES = 1000;
@@ -34,9 +36,11 @@ async function syncTenant(externalTenantId) {
   const [[tenantRow]] = await pool.query(
     "SELECT id FROM source_tenants WHERE source_system = 'HRMS' AND source_tenant_id = ?", [tenant]);
   if (!tenantRow) return { skipped: 'unknown_tenant' };
-  const [[link]] = await pool.query(
-    'SELECT workspace_id FROM workspace_source_links WHERE source_tenant_id = ?', [tenantRow.id]);
-  if (!link) return { skipped: 'no_workspace' };
+  // A verified active mapping is authoritative. A pending/revoked mapping
+  // throws here and is recorded as a failed attempt; it never falls back to an
+  // old link or creates another workspace.
+  const workspaceId = await companyMappings.resolveSyncWorkspace(tenantRow.id);
+  if (!workspaceId) return { skipped: 'no_workspace' };
 
   const all = [];
   let cursor = null;
@@ -76,17 +80,30 @@ async function syncTenant(externalTenantId) {
   return { ...result, pages };
 }
 
-// One run per tenant at a time; callers share the running promise.
+// One run per tenant at a time; callers share the running promise. Status is
+// stored durably per source tenant so an admin can see a failure and retry it.
 function triggerForTenant(externalTenantId) {
   const tenant = String(externalTenantId || '').trim();
   if (!tenant) return Promise.resolve({ skipped: 'missing_tenant' });
   if (inFlight.has(tenant)) return inFlight.get(tenant);
-  const run = syncTenant(tenant)
-    .catch((e) => {
+  const run = (async () => {
+    const tenantId = await syncState.tenantRowId('HRMS', tenant);
+    if (!tenantId) return { skipped: 'unknown_tenant' };
+    await syncState.markRunning(tenantId).catch(() => {});
+    try {
+      const result = await syncTenant(tenant);
+      if (result?.skipped) {
+        await syncState.markFailed(tenantId, `Synchronization skipped: ${result.skipped}`).catch(() => {});
+        return result;
+      }
+      await syncState.markSucceeded(tenantId).catch(() => {});
+      return result;
+    } catch (e) {
+      await syncState.markFailed(tenantId, e).catch(() => {});
       console.warn(`hrms directory sync (${tenant}):`, e.message);
       return { error: e.message };
-    })
-    .finally(() => { inFlight.delete(tenant); });
+    }
+  })().finally(() => { inFlight.delete(tenant); });
   inFlight.set(tenant, run);
   return run;
 }
@@ -111,6 +128,9 @@ function initHrmsDirectorySync() {
     console.log('HRMS directory provisioning job: HRMS_DIRECTORY_KEY not set — disabled');
     return;
   }
+  // Pick up any pending/failed request from before a restart now, then keep
+  // the existing five-minute reconciliation schedule.
+  syncAll().catch((e) => console.warn('hrms directory sync:', e.message));
   timer = setInterval(() => syncAll().catch((e) => console.warn('hrms directory sync:', e.message)), EVERY_MS);
   timer.unref?.();
   console.log('HRMS directory provisioning job: enabled, running every 5 minutes');

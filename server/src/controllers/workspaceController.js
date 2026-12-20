@@ -78,6 +78,7 @@ async function members(req, res, next) {
 
 async function sources(req, res, next) {
   try {
+    if (!req.user?.isPlatformAdmin) throw new AppError('Viewing source mapping administration requires platform administration.', 403, 'PLATFORM_ADMIN_REQUIRED');
     res.json({ success: true, data: { sources: await workspaces.listSources(req.workspace.id) } });
   } catch (err) { next(err); }
 }
@@ -156,6 +157,9 @@ async function removeMember(req, res, next) {
 
 async function linkSource(req, res, next) {
   try {
+    // Linking a raw source tenant bypasses company mapping approval. Platform
+    // administrators link sources through /api/admin/company-mappings.
+    if (!req.user?.isPlatformAdmin) throw new AppError('Linking source tenants requires platform administration.', 403, 'PLATFORM_ADMIN_REQUIRED');
     const list = await workspaces.linkSource({
       workspaceId: req.workspace.id,
       sourceSystem: req.body?.sourceSystem,
@@ -169,6 +173,7 @@ async function linkSource(req, res, next) {
 
 async function unlinkSource(req, res, next) {
   try {
+    if (!req.user?.isPlatformAdmin) throw new AppError('Unlinking source tenants requires platform administration.', 403, 'PLATFORM_ADMIN_REQUIRED');
     const list = await workspaces.unlinkSource({
       workspaceId: req.workspace.id, linkId: String(req.params.linkId),
       actorPrincipalId: req.user.principalId, ip: req.ip,

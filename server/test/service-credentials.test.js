@@ -33,7 +33,8 @@ before(async () => {
   // Source linking writes the source_tenants row when it does not exist.
   const w = await h.makeWorkspace('Credential base workspace');
   await h.workspaces.linkSource({ workspaceId: w.id, sourceSystem: 'HRMS', sourceTenantId: HRMS_TENANT });
-  await h.workspaces.linkSource({ workspaceId: w.id, sourceSystem: 'CRM', sourceTenantId: CRM_TENANT });
+  const w2 = await h.makeWorkspace('Credential base workspace 2');
+  await h.workspaces.linkSource({ workspaceId: w2.id, sourceSystem: 'CRM', sourceTenantId: CRM_TENANT });
 
   HRMS_CRED = await credentials.issue({ sourceSystem: 'HRMS', sourceTenantId: HRMS_TENANT, label: 'HRMS Meet' });
   CRM_CRED = await credentials.issue({ sourceSystem: 'CRM', sourceTenantId: CRM_TENANT, label: 'CRM Meet' });

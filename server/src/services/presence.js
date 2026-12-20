@@ -81,7 +81,7 @@ function publish(id) {
   if (before === key) return;
   sent.set(id, key);
   if (before === undefined && s.status === 'offline') return;   // nothing new: they were offline already
-  live().emitPresence(id, { userId: id, ...s }, { userId: id, ...read(id, { outside: true }) });
+  live().emitPresence(id, { userId: id, ...s }, { userId: id, ...read(id, { outside: true }) }).catch(() => {});
 }
 
 async function loadMeetings() {
@@ -131,6 +131,10 @@ function start() {
   sweep().catch(() => {});
   sweeping = setInterval(() => sweep().catch(() => {}), SWEEP_MS);
   sweeping.unref?.();
+}
+
+function stop() {
+  if (sweeping) { clearInterval(sweeping); sweeping = null; }
 }
 
 // a socket came or went (chatRealtime)
@@ -184,4 +188,4 @@ async function setMine(id, status, untilRaw) {
   return { data: mine(id) };
 }
 
-module.exports = { start, attach, read, showsOnline, mine, setMine, meetingChanged, CAN_SET };
+module.exports = { start, stop, attach, read, showsOnline, mine, setMine, meetingChanged, CAN_SET };

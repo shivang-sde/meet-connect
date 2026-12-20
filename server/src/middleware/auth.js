@@ -21,7 +21,8 @@
 // ─────────────────────────────────────────────────────────────
 
 const { verifyAccessToken } = require('../utils/token');
-const { getAccess, CONNECT_MEMBER_PERMISSIONS } = require('../services/accessService');
+const { pool } = require('../config/db');
+const { getAccess, CONNECT_MEMBER_PERMISSIONS, MEMBER_COLLAB_PERMISSIONS } = require('../services/accessService');
 const { WORKSPACE_ROLES } = require('../config/workspace');
 const identity = require('../services/identityService');
 const workspaces = require('../services/workspaceService');
@@ -78,11 +79,24 @@ async function resolve(cookieHeader, workspaceHint = null) {
     // Neither is an error here: the scoped routes say what is missing.
   }
 
-  // A workspace admin can always start normal meetings and use chat/calls
-  // (the permission table), without changing the workspace membership role.
+  // Every active workspace member (admin or ordinary MEMBER) has the ordinary
+  // collaboration permissions: meetings, chat, calls, file sharing. A member
+  // provisioned from a linked source (verified external identity) gets these
+  // too, because its legacy HRMS projection carries no Connect permission keys.
+  // Workspace administration stays gated by the membership role, never by
+  // these keys; recording keeps its own permission and policy check.
   const permissions = new Set(access?.permissions || []);
-  if (membership?.role === WORKSPACE_ROLES.WORKSPACE_ADMIN) {
-    for (const key of CONNECT_MEMBER_PERMISSIONS) permissions.add(key);
+  if (membership && membership.status === 'active') {
+    if (membership.role === WORKSPACE_ROLES.WORKSPACE_ADMIN) {
+      for (const key of CONNECT_MEMBER_PERMISSIONS) permissions.add(key);
+    } else {
+      const [[ext]] = await pool.query(
+        "SELECT 1 AS ok FROM external_identities WHERE principal_id = ? AND verification_status = 'verified' LIMIT 1",
+        [principal.id]);
+      if (ext) {
+        for (const key of MEMBER_COLLAB_PERMISSIONS) permissions.add(key);
+      }
+    }
   }
 
   return {

@@ -1,0 +1,226 @@
+{
+  "startedAt": "2026-12-20T06:16:04.230Z",
+  "base": "http://localhost:5190",
+  "database": "allatone_connect_phase2c_browser",
+  "checkpoints": [
+    {
+      "name": "two independent browser sessions signed in through the login form",
+      "at": "2026-12-20T06:16:08.323Z",
+      "details": {
+        "callerUrl": "http://localhost:5190/chatapp",
+        "calleeUrl": "http://localhost:5190/chatapp"
+      }
+    },
+    {
+      "name": "1:1 chat call connected with fake camera/mic and two-way audio/video",
+      "at": "2026-12-20T06:16:10.205Z",
+      "details": {
+        "incomingLabel": "Phase2C Caller is calling",
+        "caller": {
+          "audioTracks": 1,
+          "videoTracks": 1,
+          "playingVideos": 1
+        },
+        "callee": {
+          "audioTracks": 1,
+          "videoTracks": 1,
+          "playingVideos": 1
+        }
+      }
+    },
+    {
+      "name": "chat call microphone and camera toggles worked and video returned",
+      "at": "2026-12-20T06:16:11.612Z",
+      "details": {
+        "beforeToggle": {
+          "localVideo": true,
+          "micButton": "Mute"
+        },
+        "calleeAudio": 3,
+        "calleeVideo": 3
+      }
+    },
+    {
+      "name": "chat call screen sharing started and was visible to the peer",
+      "at": "2026-12-20T06:16:11.885Z",
+      "details": {
+        "ok": true,
+        "callerScreenTracks": 0,
+        "calleePlaying": 1
+      }
+    },
+    {
+      "name": "browser offline/online during an active chat call",
+      "at": "2026-12-20T06:16:14.026Z",
+      "details": {
+        "offlineDialog": 1,
+        "showedReconnecting": false,
+        "callStillActiveAfterReconnect": true
+      }
+    },
+    {
+      "name": "chat call ended and both call dialogs closed",
+      "at": "2026-12-20T06:16:14.119Z",
+      "details": {
+        "callerDialog": 0,
+        "calleeDialog": 0
+      }
+    },
+    {
+      "name": "meeting created from the UI and host joined the LiveKit room",
+      "at": "2026-12-20T06:16:37.612Z",
+      "details": {
+        "code": "icq-dwjg-jgh",
+        "hostMedia": {
+          "audio": 0,
+          "video": 1
+        }
+      }
+    },
+    {
+      "name": "second browser joined by meeting link and entered the waiting room",
+      "at": "2026-12-20T06:16:38.142Z",
+      "details": {
+        "code": "icq-dwjg-jgh"
+      }
+    },
+    {
+      "name": "host admitted the waiting participant; both browsers had two-way meeting media",
+      "at": "2026-12-20T06:16:41.614Z",
+      "details": {
+        "admitted": "Let in Phase2C Callee",
+        "host": {
+          "audio": 1,
+          "video": 2,
+          "playingVideos": 2
+        },
+        "callee": {
+          "audio": 1,
+          "video": 2,
+          "playingVideos": 2
+        }
+      }
+    },
+    {
+      "name": "meeting screen sharing started and was visible to the other browser",
+      "at": "2026-12-20T06:16:42.546Z",
+      "details": {
+        "ok": true,
+        "started": true,
+        "hostSaw": true,
+        "hostScreenTracks": 0
+      }
+    },
+    {
+      "name": "browser offline/online during an active meeting",
+      "at": "2026-12-20T06:16:45.857Z",
+      "details": {
+        "showedReconnect": true,
+        "meetingResumed": true
+      }
+    },
+    {
+      "name": "meeting leave/end controls exercised",
+      "at": "2026-12-20T06:16:52.476Z",
+      "details": {
+        "calleeLeft": true,
+        "hostEnded": false
+      }
+    },
+    {
+      "name": "expired access token was transparently refreshed in the browser without sign-out",
+      "at": "2026-12-20T06:16:53.282Z",
+      "details": {
+        "refreshed": true,
+        "refreshStatuses": [
+          200
+        ],
+        "meStatuses": [
+          401,
+          401,
+          200,
+          200
+        ],
+        "path": "/chatapp"
+      }
+    },
+    {
+      "name": "revoked session could not refresh and the browser was sent to login",
+      "at": "2026-12-20T06:16:54.155Z",
+      "details": {
+        "forcedLogin": true,
+        "refreshStatuses": [
+          401
+        ],
+        "path": "/login"
+      }
+    },
+    {
+      "name": "user signed in again after the session was revoked",
+      "at": "2026-12-20T06:16:54.891Z",
+      "details": {
+        "url": "http://localhost:5190/chatapp"
+      }
+    }
+  ],
+  "consoleErrors": [
+    {
+      "label": "caller",
+      "type": "console",
+      "message": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "caller",
+      "type": "console",
+      "message": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "callee",
+      "type": "console",
+      "message": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "callee",
+      "type": "console",
+      "message": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "callee",
+      "type": "console",
+      "message": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "callee",
+      "type": "console",
+      "message": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "callee",
+      "type": "console",
+      "message": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "callee",
+      "type": "console",
+      "message": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "callee",
+      "type": "console",
+      "message": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "callee",
+      "type": "console",
+      "message": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+      "label": "callee",
+      "type": "console",
+      "message": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    }
+  ],
+  "browserVersion": "159.0.8154.110",
+  "passed": true,
+  "finishedAt": "2026-12-20T06:16:54.891Z"
+}

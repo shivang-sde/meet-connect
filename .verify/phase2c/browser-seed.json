@@ -1,0 +1,18 @@
+{
+  "database": "allatone_connect_phase2c_browser",
+  "workspaceId": "6aa82fc1-ec84-4e20-8332-153995718360",
+  "workspaceName": "Phase2C Browser Workspace",
+  "conversationId": "d598ab70-c996-4a7a-8f8a-35725280aeb3",
+  "caller": {
+    "id": "e7f7cdf7-bed7-4975-93b5-f6de9e575423",
+    "email": "phase2c.caller@example.test",
+    "password": "Phase2CBrowser!123",
+    "name": "Phase2C Caller"
+  },
+  "callee": {
+    "id": "6be0dedd-f74d-4e4c-9066-0a036bcada47",
+    "email": "phase2c.callee@example.test",
+    "password": "Phase2CBrowser!123",
+    "name": "Phase2C Callee"
+  }
+}

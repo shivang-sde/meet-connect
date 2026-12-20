@@ -320,7 +320,7 @@ async function peopleFrom(req, me) {
   const users = [];
   for (const id of ids) {
     const u = await chat.who(id);
-    if (!(await chat.canReach(me, u))) throw new AppError('You can’t invite one of these people', 403);
+    if (!(await chat.canReach(me, u, req.user.workspaceId))) throw new AppError('You can’t invite one of these people', 403);
     users.push({ ...u, role: (req.body?.cohosts || []).includes(id) && u.kind === 'staff' ? 'cohost' : 'attendee' });
   }
   const guests = [];
@@ -763,7 +763,7 @@ async function pull(req, res, next) {
     const added = [];
     for (const id of ids) {
       const them = await chat.who(id);
-      if (!them || !them.is_active || !(await chat.canReach(me, them))) continue;
+      if (!them || !them.is_active || !(await chat.canReach(me, them, req.user.workspaceId))) continue;
       const [[inv]] = await pool.query('SELECT id FROM meeting_invites WHERE meeting_id = ? AND user_id = ?', [m.id, id]);
       if (!inv) await pool.query("INSERT INTO meeting_invites (id, meeting_id, user_id, role, response) VALUES (?, ?, ?, 'attendee', 'yes')", [uuidv4(), m.id, id]);
       added.push(them);
@@ -778,7 +778,7 @@ async function pull(req, res, next) {
           const [[inConv]] = await pool.query('SELECT 1 AS ok FROM chat_members WHERE conversation_id = ? AND user_id = ? AND left_at IS NULL', [m.conversation_id, u.id]);
           if (inConv) continue;
         }
-        const { id: cid } = await chat.directWith(me.id, u.id, { showBoth: true });
+        const { id: cid } = await chat.directWith(me.id, u.id, { showBoth: true, workspaceId: req.user.workspaceId });
         await postToChat(cid, me, `${me.name} called ${u.name.split(' ')[0]} into a meeting`, m.id);
       } catch (e) { console.warn('pull history:', e.message); }
     }
@@ -975,7 +975,7 @@ async function inviteEmail(req, res, next) {
     const startsAt = fromDb(m.starts_at) || new Date().toISOString();
     const [[u]] = await pool.query('SELECT id, first_name FROM users WHERE email = ? AND is_active = 1', [email]);
     if (u) {
-      if (!(await chat.canReach(me, await chat.who(u.id)))) throw new AppError('You can’t invite this person', 403);
+      if (!(await chat.canReach(me, await chat.who(u.id), req.user.workspaceId))) throw new AppError('You can’t invite this person', 403);
       const [[inv]] = await pool.query('SELECT id FROM meeting_invites WHERE meeting_id = ? AND user_id = ?', [m.id, u.id]);
       if (!inv) await pool.query("INSERT INTO meeting_invites (id, meeting_id, user_id, role, response) VALUES (?, ?, ?, 'attendee', 'yes')", [uuidv4(), m.id, u.id]);
       await invite(m, { to: email, name: u.first_name, startsAt });
@@ -1058,10 +1058,16 @@ async function listRecordings(req, res, next) {
 }
 // The recording + may this person watch it / delete it
 async function recordingFor(req) {
-  const r = await recordings.byId(req.params.id);
-  const [[m]] = await pool.query('SELECT * FROM meetings WHERE id = ?', [r.meeting_id]);
+  const rec = await recordings.byId(req.params.id);
+  const [[m]] = await pool.query('SELECT * FROM meetings WHERE id = ?', [rec.meeting_id]);
+  if (!m) throw new AppError('Recording not found', 404);
+  // A retention administrator may audit any workspace; a normal signed-in user
+  // sees a recording only inside the workspace selected in the session.
+  if (m.workspace_id !== req.user.workspaceId && !can(req, 'retention.view')) {
+    throw new AppError('Recording not found', 404);
+  }
   const role = await roleOf(m, req.user.userId);
-  return { r, m, role };
+  return { r: rec, m, role };
 }
 // GET /meet/recordings/:id/file[?download=1]
 async function recordingFile(req, res, next) {
@@ -1428,7 +1434,7 @@ async function groups(req, res, next) {
     const [chats] = await pool.query(
       `SELECT c.id, c.kind, c.name, c.project_id, (SELECT COUNT(*) FROM chat_members x WHERE x.conversation_id = c.id AND x.left_at IS NULL) AS members
          FROM chat_conversations c INNER JOIN chat_members m ON m.conversation_id = c.id AND m.user_id = ? AND m.left_at IS NULL
-        WHERE c.kind IN ('group', 'channel') AND c.archived_at IS NULL ORDER BY c.name`, [me.id]);
+        WHERE c.kind IN ('group', 'channel') AND c.archived_at IS NULL AND c.workspace_id = ? ORDER BY c.name`, [me.id, req.user.workspaceId]);
     // who is in each (Schedule a meeting → "Post in group" suggests the groups everyone invited is in)
     const ids = chats.map((c) => c.id);
     const [mem] = ids.length ? await pool.query('SELECT conversation_id, user_id FROM chat_members WHERE conversation_id IN (?) AND left_at IS NULL', [ids]) : [[]];
@@ -1453,7 +1459,10 @@ async function groupPeople(req, res, next) {
         `SELECT pm.user_id AS id, 'team' AS part, pm.role AS project_role FROM project_members pm WHERE pm.project_id = ?
          UNION SELECT cu.user_id, 'client', NULL FROM client_users cu INNER JOIN projects p ON p.company_id = cu.company_id WHERE p.id = ?`, [id, id]);
     } else if (kind === 'chat') {
-      const [[mine]] = await pool.query('SELECT 1 AS ok FROM chat_members WHERE conversation_id = ? AND user_id = ? AND left_at IS NULL', [id, me.id]);
+      const [[mine]] = await pool.query(
+        `SELECT 1 AS ok FROM chat_members cm INNER JOIN chat_conversations c ON c.id = cm.conversation_id
+          WHERE cm.conversation_id = ? AND cm.user_id = ? AND cm.left_at IS NULL AND c.workspace_id = ?`,
+        [id, me.id, req.user.workspaceId]);
       if (!mine) throw new AppError('Chat not found', 404);
       [rows] = await pool.query("SELECT user_id AS id, 'member' AS part, NULL AS project_role FROM chat_members WHERE conversation_id = ? AND left_at IS NULL", [id]);
     } else if (kind === 'ticket') {
@@ -1474,7 +1483,7 @@ async function groupPeople(req, res, next) {
     const out = [];
     for (const u of users) {
       const w = await chat.who(u.id);
-      if (!(await chat.canReach(me, w))) continue;
+      if (!(await chat.canReach(me, w, req.user.workspaceId))) continue;
       out.push({ id: u.id, name: u.name.trim() || u.email, email: u.email, designation: u.designation, company: u.company_name,
         kind: ['client_admin', 'client_user'].includes(u.role) ? (u.entity_type === 'vendor' ? 'vendor' : 'client') : 'staff',
         part: partOf[u.id]?.part, projectRole: partOf[u.id]?.project_role || null });
@@ -1495,7 +1504,10 @@ async function forItem(req, res, next) {
     if (!col) throw new AppError('Choose a project, ticket or chat', 400);
     const val = String(req.query.projectId || req.query.ticketId || req.query.conversationId);
     if (col === 'conversation_id') {
-      const [[mine]] = await pool.query('SELECT 1 AS ok FROM chat_members WHERE conversation_id = ? AND user_id = ? AND left_at IS NULL', [val, me.id]);
+      const [[mine]] = await pool.query(
+        `SELECT 1 AS ok FROM chat_members cm INNER JOIN chat_conversations c ON c.id = cm.conversation_id
+          WHERE cm.conversation_id = ? AND cm.user_id = ? AND cm.left_at IS NULL AND c.workspace_id = ?`,
+        [val, me.id, req.user.workspaceId]);
       if (!mine) throw new AppError('Chat not found', 404);
     }
     const staffSee = (me.kind === 'staff' && me.role !== 'intern') || col === 'conversation_id';   // everyone in the chat sees its meetings
@@ -1503,8 +1515,8 @@ async function forItem(req, res, next) {
       `SELECT m.*, COALESCE(CONCAT(h.first_name, ' ', h.last_name), cp.display_name, '') AS host_name, p.name AS project_name, cc.company_name, t.ticket_number, i.role AS my_role
          FROM meetings m LEFT JOIN users h ON h.id = m.host_id LEFT JOIN connect_principals cp ON cp.id = m.host_id LEFT JOIN projects p ON p.id = m.project_id LEFT JOIN tickets t ON t.id = m.ticket_id LEFT JOIN client_companies cc ON cc.id = m.company_id
          LEFT JOIN meeting_invites i ON i.meeting_id = m.id AND i.user_id = ?
-        WHERE m.${col} = ? AND m.status <> 'cancelled' ${staffSee ? '' : 'AND (i.id IS NOT NULL OR m.host_id = ?)'}
-        ORDER BY COALESCE(m.starts_at, m.created_at) DESC LIMIT 50`, staffSee ? [me.id, val] : [me.id, val, me.id]);
+        WHERE m.${col} = ? AND m.workspace_id = ? AND m.status <> 'cancelled' ${staffSee ? '' : 'AND (i.id IS NOT NULL OR m.host_id = ?)'}
+        ORDER BY COALESCE(m.starts_at, m.created_at) DESC LIMIT 50`, staffSee ? [me.id, val, req.user.workspaceId] : [me.id, val, req.user.workspaceId, me.id]);
     res.json({ success: true, data: rows.map((m) => shape(m, { myRole: m.host_id === me.id ? 'host' : m.my_role || null })) });
   } catch (err) { next(err); }
 }
@@ -1519,9 +1531,9 @@ async function calendar(req, res, next) {
       `SELECT DISTINCT m.*, COALESCE(CONCAT(h.first_name, ' ', h.last_name), cp.display_name, '') AS host_name, p.name AS project_name, cc.company_name, t.ticket_number
          FROM meetings m LEFT JOIN users h ON h.id = m.host_id LEFT JOIN connect_principals cp ON cp.id = m.host_id LEFT JOIN projects p ON p.id = m.project_id LEFT JOIN tickets t ON t.id = m.ticket_id LEFT JOIN client_companies cc ON cc.id = m.company_id
          LEFT JOIN meeting_invites i ON i.meeting_id = m.id AND i.user_id = ?
-        WHERE (m.host_id = ? OR i.id IS NOT NULL) AND m.starts_at IS NOT NULL AND m.status <> 'cancelled'
+        WHERE m.workspace_id = ? AND (m.host_id = ? OR i.id IS NOT NULL) AND m.starts_at IS NOT NULL AND m.status <> 'cancelled'
           ${from ? 'AND (m.starts_at >= ? OR m.recurrence IS NOT NULL)' : ''} ${to ? 'AND m.starts_at < DATE_ADD(?, INTERVAL 1 DAY)' : ''}
-        ORDER BY m.starts_at LIMIT 500`, [me, me, ...(from ? [from] : []), ...(to ? [to] : [])]);
+        ORDER BY m.starts_at LIMIT 500`, [me, req.user.workspaceId, me, ...(from ? [from] : []), ...(to ? [to] : [])]);
     // a repeating meeting shows on each of its dates (same link)
     await require('../services/workingDays').ready();
     const fromT = from ? new Date(`${from}T00:00:00+05:30`) : new Date(0);
