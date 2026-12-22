@@ -71,6 +71,7 @@ router.post('/:code/end', c.endMeeting);
 router.post('/:code/record', c.startRecording);
 router.post('/:code/record/stop', c.stopRecording);
 router.get('/:code/recordings', c.listRecordings);
+router.get('/recordings', c.listAllRecordings);
 router.get('/:code/notes', c.getNotes);              // shared notes (staff in the meeting)
 router.put('/:code/notes', c.saveNotes);
 router.get('/recordings/:id/file', c.recordingFile);

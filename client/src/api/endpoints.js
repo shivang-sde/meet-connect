@@ -155,6 +155,7 @@ export const meetApi = {
   startRecording: (code) => api.post(`/meet/${code}/record`),
   stopRecording: (code) => api.post(`/meet/${code}/record/stop`),
   recordings: (code) => api.get(`/meet/${code}/recordings`),
+  allRecordings: () => api.get('/meet/recordings'),
   recordingUrl: (id, download) => `${api.defaults.baseURL}/meet/recordings/${id}/file${download ? '?download=1' : ''}`,
   deleteRecording: (id) => api.delete(`/meet/recordings/${id}`),
   notes: (code) => api.get(`/meet/${code}/notes`),

@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html><body>
+<script src="/livekit-client.umd.js"></script>
+<script>
+const LK_URL="ws://127.0.0.1:7880";
+const TOKEN="eyJhbGciOiJIUzI1NiJ9.eyJtZXRhZGF0YSI6IntcInJvbGVcIjpcImF0dGVuZGVlXCIsXCJndWVzdFwiOnRydWV9IiwibmFtZSI6Ikd1ZXN0IDIiLCJ2aWRlbyI6eyJyb29tSm9pbiI6dHJ1ZSwicm9vbSI6Inc6YzdkMDI0NjQtMTM1Yi00MWJmLWFjMDktZjkwOGRmZTBhYWIwOm06ZTllZWVkNmEtZjliNi00NjAwLTgzZjUtM2E5NGE5NTY2NmViIiwiY2FuUHVibGlzaCI6dHJ1ZSwiY2FuU3Vic2NyaWJlIjp0cnVlLCJjYW5QdWJsaXNoRGF0YSI6dHJ1ZSwiY2FuVXBkYXRlT3duTWV0YWRhdGEiOnRydWV9LCJpc3MiOiJkZXZrZXkiLCJleHAiOjE3OTc4OTc0NjgsIm5iZiI6MTc5Nzg1NDI2OCwic3ViIjoiZ3Vlc3Q6Yzk5ZGY3MzMtZDIxNC00NDU3LWE1MzAtMWM5ZDRjMjQ2OTUwIn0.Y5JU1niMLloIfh7BJ3gUo8_kp2JEjO5BGheZvso8B5k";
+async function main(){
+  const room=new LivekitClient.Room();
+  await room.connect(LK_URL,TOKEN);
+  const tracks=await LivekitClient.createLocalTracks({audio:true,video:true});
+  for(const t of tracks) await room.localParticipant.publishTrack(t);
+  console.log("PUBLISHED", tracks.length, room.name);
+  document.body.innerText="PUBLISHED "+tracks.length;
+  window.room=room;
+  setInterval(()=>{},1000);
+}
+main().catch(e=>{console.error("ERR",e);document.body.innerText="ERR "+String(e);});
+</script>
+</body></html>

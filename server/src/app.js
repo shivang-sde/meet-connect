@@ -98,6 +98,16 @@ async function startServer() {
       require('./controllers/meetController').initMeetingJobs();   // meeting reminders (every minute)
       require('./services/alertCalls').initAlertCalls();          // ring again / ring the owner / end
     }
+    // Start durable email delivery worker
+    try {
+      const emailDelivery = require('./services/emailDelivery');
+      const { sendQueuedEmail } = require('./services/emailDeliveryProcessor');
+      emailDelivery.runWorker(async (record, payload) => {
+        await sendQueuedEmail(record, payload);
+      }, 5000);
+    } catch (e) { console.warn('email delivery worker init:', e.message); }
+    // Start recording retention / deletion worker
+    try { require('./services/meetingRecordings').initRetentionWorker(30000); } catch (e) { console.warn('recording retention worker init:', e.message); }
     try { const dir = require('./services/livekit').recordingsDir(); const fs = require('fs'); fs.mkdirSync(dir, { recursive: true }); fs.chmodSync(dir, 0o777); }
     catch (e) { console.warn('recordings folder:', e.message); }
     console.log(`Allatone Connect API on :${PORT}`);

@@ -41,7 +41,7 @@ const MAX_FILE = 25 * 1024 * 1024;
 const QUOTA = () => Math.max(1, Number(process.env.CHAT_QUOTA_MB) || 5120) * 1024 * 1024;
 const PAGE = 50;
 const clean = (v, max) => String(v ?? '').trim().slice(0, max);
-const nameOf = (u) => `${u.first_name || ''} ${u.last_name || ''}`.trim() || u.email;
+const nameOf = (u) => `${u.first_name || ''} ${u.last_name || ''}`.trim() || u.email || 'Unnamed member';
 // shown in the browser (everything else downloads — e.g. HTML / SVG could run scripts)
 const INLINE = /^(image\/(png|jpe?g|gif|webp)|application\/pdf|audio\/(webm|ogg|mpeg|mp4|wav|x-m4a)|video\/(mp4|webm)|text\/plain)$/i;
 
@@ -149,7 +149,7 @@ async function peopleById(ids) {
   if (missing.length) {
     const [ps] = await pool.query('SELECT id, email, display_name FROM connect_principals WHERE id IN (?)', [missing]);
     for (const p of ps) {
-      out[p.id] = { id: p.id, name: p.display_name || p.email, email: p.email, designation: null, kind: 'member', company: null };
+      out[p.id] = { id: p.id, name: p.display_name || p.email || 'Unnamed member', email: p.email, designation: null, kind: 'member', company: null };
     }
   }
   return out;

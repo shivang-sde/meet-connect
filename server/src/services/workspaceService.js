@@ -561,7 +561,7 @@ async function ensurePrincipalForSource(sourceTenantId, system, ext, sourceUserI
   let principal = null;
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
-      principal = await identity.create({ email: addr, displayName: displayName || sourceUserId, password: null, independent: false, isPlatformAdmin: false });
+      principal = await identity.create({ email: addr, displayName: displayName || (email && String(email).includes('@') ? email : 'Unnamed member'), password: null, independent: false, isPlatformAdmin: false });
       break;
     } catch (e) {
       if (e && e.statusCode === 409) {

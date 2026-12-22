@@ -24,7 +24,7 @@ import {
   MessageSquare, MessageSquarePlus, Mic, MoreHorizontal, Paperclip, Pencil, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Pin, PinOff, Plus,
   Reply, Search, Send, Shield, Smile, Trash2, UserPlus, Users, Video, X, Download, MessageSquareReply, AlarmClock, FolderInput, FolderMinus, FolderPlus, ListChecks, Star, StarOff } from 'lucide-react';
 import { chatApi, meetApi } from '../api/endpoints';
-import { MeetingDetail, MeetingsList } from '../meet/MeetingsPanel';
+import { MeetingDetail, MeetingsList, AllRecordings } from '../meet/MeetingsPanel';
 import { chatEmit, onChat, useConnectCounts } from './chatSocket';
 import { CallDetails } from './CallPeople';
 import { FolderDialog, FolderRow, MoveMenu, toneOf } from './ChatFolders';
@@ -39,7 +39,7 @@ import { lockAgain, useChatLock } from '../api/chatUnlock';
 import { ActivityView, CallsView, ContactsView, ConvFiles, ConvLinks, ConvMeetings, FeatureCards, FileCard, FilesView, RightPanel, StorageMeter, isImage, meetingWhen, useActivityUnread } from './ChatViews';
 
 const CARD = 'rounded-2xl border border-slate-200/80 bg-white shadow-card';
-export const SECTIONS = [['chats', 'Chats', MessageSquare], ['meetings', 'Meetings', CalendarDays], ['calls', 'Calls', Phone], ['activity', 'Activity', Bell], ['contacts', 'Contacts', Users], ['files', 'Files', FolderOpen], ['reminders', 'Reminders', AlarmClock]];
+export const SECTIONS = [['chats', 'Chats', MessageSquare], ['meetings', 'Meetings', CalendarDays], ['recordings', 'Recordings', Video], ['calls', 'Calls', Phone], ['activity', 'Activity', Bell], ['contacts', 'Contacts', Users], ['files', 'Files', FolderOpen], ['reminders', 'Reminders', AlarmClock]];
 // Calendar (hour by hour: meetings, planned tasks, shifts) — staff only
 const STAFF_ONLY = new Set(['reminders']);   // (the Calendar section is in Sellspark HRMS)
 const FILTERS = [['all', 'All'], ['online', 'Online'], ['unread', 'Unread'], ['starred', 'Starred'], ['group', 'Groups'], ['channel', 'Channels'], ['archived', 'Archived'], ['locked', 'Locked']];
@@ -308,7 +308,7 @@ export default function ChatPage({ standalone = false, search, onSearch }) {
       <div className="flex min-h-0 flex-1 gap-3">
         {/* ── Chats / Meetings list ── */}
         {listed && (
-          <aside className={`${CARD} flex min-h-0 w-full flex-col overflow-hidden md:w-[21rem] md:shrink-0 xl:w-[22rem] ${active || meetCode ? 'hidden md:flex' : 'flex'}`} aria-label={tab === 'meetings' ? 'Meetings' : 'Chats'}>
+          <aside className={`${CARD} flex min-h-0 w-full flex-col overflow-hidden md:w-[21rem] md:shrink-0 xl:w-[22rem] ${active || meetCode || tab === 'recordings' ? 'hidden md:flex' : 'flex'}`} aria-label={tab === 'meetings' ? 'Meetings' : 'Chats'}>
             <div className="flex items-center gap-2 px-4 pb-2 pt-4">
               <h2 className="flex-1 text-[1.375rem] font-bold text-slate-900">{tab === 'meetings' ? 'Meetings' : 'Chats'}</h2>
               {askNotify && <button type="button" onClick={() => Notification.requestPermission().then((p) => p === 'granted' && toast.success('You’ll get desktop notifications for new messages'))} title="Turn on desktop notifications" aria-label="Turn on desktop notifications" className="rounded-xl p-2 text-slate-500 hover:bg-slate-100"><BellRing className="h-5 w-5" /></button>}
@@ -478,7 +478,7 @@ export default function ChatPage({ standalone = false, search, onSearch }) {
             : tab === 'files' ? <FilesView onOpenChat={open} />
               : (
                 <section className={`${CARD} min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${active || meetCode ? 'flex' : 'hidden md:flex'}`} aria-label={tab === 'meetings' ? 'Meeting' : 'Conversation'}>
-                  {tab === 'meetings' ? (meetCode ? <MeetingDetail key={meetCode} code={meetCode} onClose={() => openMeet(null)} onChanged={() => setMeetTick((n) => n + 1)} /> : (
+                  {tab === 'recordings' ? <AllRecordings /> : tab === 'meetings' ? (meetCode ? <MeetingDetail key={meetCode} code={meetCode} onClose={() => openMeet(null)} onChanged={() => setMeetTick((n) => n + 1)} /> : (
                     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
                       <span className="flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white shadow-lg"><CalendarDays className="h-10 w-10" /></span>
                       <p className="text-[1.25rem] font-bold text-slate-900">Sellspark Connect meetings</p>

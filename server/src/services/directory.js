@@ -81,7 +81,7 @@ async function run(reason) {
     // (own password, not an HRMS person) is never touched here.
     await conn.query(
       `INSERT INTO connect_principals (id, email, display_name, status, is_independent)
-       SELECT u.id, u.email, TRIM(CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, ''))),
+       SELECT u.id, u.email, COALESCE(NULLIF(TRIM(CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, ''))), ''), u.email),
               IF(u.is_active = 1, 'active', 'suspended'), 0
          FROM users u WHERE u.id IS NOT NULL AND u.id <> ''
        ON DUPLICATE KEY UPDATE

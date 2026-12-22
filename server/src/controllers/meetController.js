@@ -211,15 +211,37 @@ async function invite(m, { to, name, token, startsAt, cancelled = false }) {
     link_note: token ? 'This link is personal — please don’t share it. Open it a minute early in Chrome, Edge or Safari to check your camera and microphone.'
       : 'Not signed in to Allatone? On the meeting page, enter your name and this email address — we’ll email you a code to join.',
   };
+  // Durable delivery: enqueue instead of sending directly.
+  // The worker processes the queue and calls mailTemplate.send().
   try {
-    await require('../services/mailTemplate').send(cancelled ? 'meeting.invite:cancelled' : 'meeting.invite', to, vars,
-      { rows, url: cancelled ? '' : link, html: !cancelled && startsAt && to ? rsvpButtons(m, to) : '', attachments: startsAt ? [{ name: cancelled ? 'cancel.ics' : 'invite.ics', contentType: `text/calendar; method=${cancelled ? 'CANCEL' : 'REQUEST'}`, content: ics(m, startsAt, link, cancelled) }] : [] });
+    const emailDelivery = require('../services/emailDelivery');
+    const icsContent = startsAt ? ics(m, startsAt, link, cancelled) : null;
+    const payload = {
+      key: cancelled ? 'meeting.invite:cancelled' : 'meeting.invite',
+      to: to,
+      vars: vars,
+      opts: {
+        rows: rows,
+        url: cancelled ? '' : link,
+        html: !cancelled && startsAt && to ? rsvpButtons(m, to) : '',
+        attachments: startsAt ? [{ name: cancelled ? 'cancel.ics' : 'invite.ics', contentType: `text/calendar; method=${cancelled ? 'CANCEL' : 'REQUEST'}`, contentBase64: Buffer.isBuffer(icsContent) ? icsContent.toString('base64') : null }] : [],
+      },
+    };
+    const idempotencyKey = `meeting-invite:${m.id}:${String(to).toLowerCase()}:${cancelled ? 'cancel' : 'invite'}:${startsAt ? new Date(startsAt).getTime() : 0}`;
+    await emailDelivery.enqueue({
+      meetingId: m.id,
+      notificationType: cancelled ? 'meeting.invite.cancelled' : 'meeting.invite',
+      recipientEmail: to,
+      idempotencyKey: idempotencyKey,
+      payload: payload,
+    });
   } catch (e) {
-    console.warn('[meeting invite email] failed for recipient (masked):', String(to || '').replace(/(^.).*(@.*)$/, '$1***$2'), ':', e && e.message);
+    console.warn('[meeting invite email] enqueue failed for recipient (masked):', String(to || '').replace(/(^.).*(@.*)$/, '$1***$2'), ':', e && e.message);
   }
-}
 
 // ═══════════════════════════════════════════════════════════
+
+}
 // LIST / CREATE / EDIT / CANCEL
 // ═══════════════════════════════════════════════════════════
 async function config(req, res) {
@@ -537,6 +559,7 @@ async function cancel(req, res, next) {
     if (m.status === 'cancelled') return res.json({ success: true });
     await pool.query("UPDATE meetings SET status = 'cancelled' WHERE id = ?", [m.id]);
     await lk.endRoom(roomOf(m)).catch(() => {});
+    try { require('../services/emailDelivery').cancelPending(m.id); } catch (e) { console.warn('cancel pending email:', e && e.message); }
     const [inv] = await pool.query("SELECT i.user_id, i.email, i.name, u.email AS user_email, u.first_name FROM meeting_invites i LEFT JOIN users u ON u.id = i.user_id WHERE i.meeting_id = ? AND i.role <> 'host'", [m.id]);
     for (const i of inv) {
       if (i.user_id) notify.createNotification({ workspaceId: m.workspace_id, userId: i.user_id, type: 'meeting', title: `Cancelled: ${m.title}`, message: `${m.host_name} cancelled the meeting`, link: '/chat?tab=meetings', entityType: 'meeting', entityId: null });
@@ -1059,6 +1082,14 @@ async function listRecordings(req, res, next) {
     res.json({ success: true, data: await recordings.list(m.id) });
   } catch (err) { next(err); }
 }
+// GET /meet/recordings — central recordings panel (all accessible to the user)
+async function listAllRecordings(req, res, next) {
+  try {
+    if (!can(req, 'meeting_recordings.view') && !can(req, 'retention.view')) throw new AppError('Your role can’t watch recordings', 403);
+    const isAdmin = can(req, 'retention.view');
+    res.json({ success: true, data: await recordings.listAll(req.user.userId, req.user.workspaceId, isAdmin) });
+  } catch (err) { next(err); }
+}
 // The recording + may this person watch it / delete it
 async function recordingFor(req) {
   const rec = await recordings.byId(req.params.id);
@@ -1086,7 +1117,7 @@ async function deleteRecording(req, res, next) {
   try {
     const { r, m } = await recordingFor(req);
     if (!mayDeleteRecordings(req, m)) throw new AppError('Only the meeting’s organiser can delete its recordings', 403);
-    if (['starting', 'recording'].includes(r.status)) throw new AppError('Stop the recording first', 409);
+    if (['REQUESTED', 'RECORDING'].includes(r.status)) throw new AppError('Stop the recording first', 409);
     await recordings.remove(r, `deleted by ${req.user.email || req.user.userId}`);
     res.json({ success: true, message: 'Recording deleted' });
   } catch (err) { next(err); }
@@ -1562,7 +1593,7 @@ module.exports = {
   guestStart, guestVerify, groups, groupPeople, forItem, calendar,
   interviewMeeting,
   config, list, details, create, update, cancel, meetNow, info, join, knock, knockStatus, knocks, decide, muteSomeone, lowerHand, pull, ringAnswer, removeSomeone, chatList, chatSend, chatFile, cohost, cohosts, inviteEmail, guestLink, saveAgenda, MEET_FILE_MAX, endMeeting,
-  startRecording, stopRecording, listRecordings, recordingFile, deleteRecording, getNotes, saveNotes,
+  startRecording, stopRecording, listRecordings, listAllRecordings, recordingFile, deleteRecording, getNotes, saveNotes,
   getSettings, saveSettings, reminderSettings,
   webhook, createMeeting, initMeetingJobs, linkOf, remind, rollRecurring,   // remind / rollRecurring: the minute job (exported for tests)
 };

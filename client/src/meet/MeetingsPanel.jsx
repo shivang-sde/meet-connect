@@ -139,7 +139,7 @@ const mb = (b) => (b == null ? '' : b >= 1073741824 ? `${(b / 1073741824).toFixe
 function Recordings({ list, canDelete, onChanged }) {
   const [playing, setPlaying] = useState(null);
   useEffect(() => {
-    if (!list.some((r) => ['starting', 'recording', 'processing'].includes(r.status))) return undefined;
+    if (!list.some((r) => ['REQUESTED', 'RECORDING', 'PROCESSING'].includes(r.status))) return undefined;
     const t = setTimeout(onChanged, 15000);
     return () => clearTimeout(t);
   }, [list, onChanged]);
@@ -157,12 +157,12 @@ function Recordings({ list, canDelete, onChanged }) {
             <span className="min-w-0 flex-1">
               <span className="block text-[0.875rem] font-semibold text-slate-800">{stamp(r.startedAt)}{r.durationSec ? ` · ${length(r.durationSec)}` : ''}{r.size ? ` · ${mb(r.size)}` : ''}</span>
               <span className="block text-[0.75rem] text-slate-500">
-                {r.status === 'ready' ? `Recorded by ${r.startedBy || 'the host'}` : r.status === 'failed' ? `Failed${r.error ? ` — ${r.error}` : ''}` : r.status === 'processing' ? 'Being saved to storage — ready in a few minutes' : 'Recording now…'}
+                {r.status === 'AVAILABLE' ? `Recorded by ${r.startedBy || 'the host'}${r.expiresAt ? ` · expires ${new Date(r.expiresAt).toLocaleString()}` : ''}` : r.status === 'FAILED' ? `Failed${r.error ? ` — ${r.error}` : ''}` : r.status === 'PROCESSING' ? 'Being saved to storage — ready in a few minutes' : r.status === 'EXPIRED' ? 'Expired' : 'Recording now…'}
               </span>
             </span>
             {r.url && <button type="button" onClick={() => setPlaying(playing === r.id ? null : r.id)} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[0.75rem] font-semibold text-white hover:bg-emerald-700"><Play className="h-3.5 w-3.5" />{playing === r.id ? 'Hide' : 'Watch'}</button>}
-            {r.url && <a href={meetApi.recordingUrl(r.id, true)} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[0.75rem] font-semibold text-slate-600 hover:bg-slate-100"><Download className="h-3.5 w-3.5" />Download</a>}
-            {canDelete && !['starting', 'recording'].includes(r.status) && <button type="button" onClick={() => remove(r)} aria-label="Delete recording" className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50"><Trash2 className="h-4 w-4" /></button>}
+            {r.url && r.status === 'AVAILABLE' && <a href={meetApi.recordingUrl(r.id, true)} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[0.75rem] font-semibold text-slate-600 hover:bg-slate-100"><Download className="h-3.5 w-3.5" />Download</a>}
+            {canDelete && !['REQUESTED', 'RECORDING'].includes(r.status) && <button type="button" onClick={() => remove(r)} aria-label="Delete recording" className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50"><Trash2 className="h-4 w-4" /></button>}
           </div>
           {playing === r.id && <video src={meetApi.recordingUrl(r.id)} controls controlsList="nofullscreen" disablePictureInPicture autoPlay preload="metadata" className="mt-3 w-full rounded-lg bg-black" />}
         </li>
@@ -204,6 +204,52 @@ function calendarFile(m) {
 // A MEETING'S PAGE
 // ═══════════════════════════════════════════════════════════
 const TABS = [['overview', 'Overview', LayoutGrid], ['chat', 'Chat', MessageSquare], ['people', 'Participants', Users], ['files', 'Files', Files], ['notes', 'Meeting notes', NotebookPen], ['recordings', 'Recordings', Circle], ['settings', 'Settings', Settings]];
+
+// ═══════════════════════════════════════════════════════════
+// ALL RECORDINGS — central panel across meetings
+// ═══════════════════════════════════════════════════════════
+export function AllRecordings({ onChanged }) {
+  const [data, setData] = useState(null);
+  const [playing, setPlaying] = useState(null);
+  const load = useCallback(() => meetApi.allRecordings().then((r) => setData(r.data.data)).catch((e) => { toast.error(err(e, 'Could not load recordings')); setData([]); }), []);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    if (!Array.isArray(data) || !data.some((r) => ['REQUESTED', 'RECORDING', 'PROCESSING'].includes(r.status))) return undefined;
+    const t = setTimeout(load, 15000);
+    return () => clearTimeout(t);
+  }, [data, load]);
+  async function remove(r) {
+    if (!window.confirm('Delete this recording for everyone? It can’t be brought back.')) return;
+    try { const x = await meetApi.deleteRecording(r.id); toast.success(x.data.message); load(); if (onChanged) onChanged(); } catch (e) { toast.error(err(e, 'Could not delete')); }
+  }
+  if (data === null) return <div className="space-y-2 p-4">{[0, 1, 2].map((i) => <div key={i} className="h-16 animate-pulse rounded-xl bg-slate-50" />)}</div>;
+  if (!Array.isArray(data) || !data.length) return <Empty Icon={Circle} text="No recordings yet. Hosts can record a meeting; recordings appear here and are kept for a short time." />;
+  return (
+    <ul className="space-y-2 p-4">
+      {data.map((r) => (
+        <li key={r.id} className="rounded-xl border border-slate-100 p-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-rose-50 text-rose-600"><Video className="h-5 w-5" /></span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[0.875rem] font-semibold text-slate-800">{r.meetingTitle || 'Meeting'} · {stamp(r.startedAt)}{r.durationSec ? ` · ${length(r.durationSec)}` : ''}{r.size ? ` · ${mb(r.size)}` : ''}</span>
+              <span className="block text-[0.75rem] text-slate-500">
+                {r.status === 'AVAILABLE' ? `Recorded by ${r.startedBy || 'the host'}${r.expiresAt ? ` · expires ${new Date(r.expiresAt).toLocaleString()}` : ''}` :
+                  r.status === 'FAILED' ? `Failed${r.error ? ` — ${r.error}` : ''}` :
+                  r.status === 'PROCESSING' ? 'Being saved to storage — ready in a few minutes' :
+                  r.status === 'EXPIRED' ? 'Expired' :
+                  r.status === 'DELETED' ? 'Deleted' : 'Recording now…'}
+              </span>
+            </span>
+            {r.url && r.status === 'AVAILABLE' && <button type="button" onClick={() => setPlaying(playing === r.id ? null : r.id)} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[0.75rem] font-semibold text-white hover:bg-emerald-700"><Play className="h-3.5 w-3.5" />{playing === r.id ? 'Hide' : 'Watch'}</button>}
+            {r.url && r.status === 'AVAILABLE' && <a href={meetApi.recordingUrl(r.id, true)} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[0.75rem] font-semibold text-slate-600 hover:bg-slate-100"><Download className="h-3.5 w-3.5" />Download</a>}
+            <button type="button" onClick={() => remove(r)} aria-label="Delete recording" className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50"><Trash2 className="h-4 w-4" /></button>
+          </div>
+          {playing === r.id && <video src={meetApi.recordingUrl(r.id)} controls controlsList="nofullscreen" disablePictureInPicture autoPlay preload="metadata" className="mt-3 w-full rounded-lg bg-black" />}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export function MeetingDetail({ code, onClose, onChanged }) {
   const navigate = useNavigate();
