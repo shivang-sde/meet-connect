@@ -107,6 +107,13 @@ async function displayNameFor(principalId) {
   return p?.display_name || 'Participant';
 }
 
+async function emailFor(principalId) {
+  const [[u]] = await pool.query('SELECT email FROM users WHERE id = ?', [principalId]);
+  if (u && u.email) return String(u.email).trim();
+  const [[p]] = await pool.query('SELECT email FROM connect_principals WHERE id = ?', [principalId]);
+  return p?.email ? String(p.email).trim() : '';
+}
+
 function shape(row) {
   return {
     externalRemoteRef: row.external_remote_ref,
@@ -313,7 +320,7 @@ const VALID_VIEW_STATES = ['VIEW_ACTIVE', 'CONTROL_PENDING', 'CONTROL_ACTIVE'];
 // ── eligible employees ─────────────────────────────────────────
 // Read-only list of verified mapped people in the tenant workspace. HRMS
 // shows only these; a person absent here fails closed at create time too.
-async function eligible(service) {
+async function eligible(service, query = '') {
   const tenant = await tenantWorkspace(service);
   const [rows] = await pool.query(
     `SELECT e.source_user_id, e.principal_id
@@ -325,15 +332,23 @@ async function eligible(service) {
       ORDER BY e.source_user_id LIMIT 500`,
     [tenant.workspace.id, service.sourceSystem, service.sourceTenantId],
   );
+  const needle = String(query || '').trim().toLowerCase();
   const employees = [];
   for (const r of rows) {
+    const displayName = await displayNameFor(r.principal_id);
+    const email = await emailFor(r.principal_id);
+    if (needle) {
+      const haystack = [r.source_user_id, displayName, email].join(' ').toLowerCase();
+      if (!haystack.includes(needle)) continue;
+    }
     employees.push({
       sourceUserId: r.source_user_id,
       principalId: r.principal_id,
-      displayName: await displayNameFor(r.principal_id),
+      displayName,
+      email,
     });
   }
-  return { employees, total: employees.length };
+  return { employees, total: employees.length, query: String(query || '').trim() };
 }
 
 // ── create ─────────────────────────────────────────────────────

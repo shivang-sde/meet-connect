@@ -166,7 +166,7 @@ const R = '/v1/remote/sessions';
 
 router.get('/v1/remote/eligible',
   requireService({ scope: credentials.SCOPES.REMOTE_ELIGIBLE }),
-  wrap(async (req, res) => { ok(res, await remoteSessions.eligible(req.service)); }));
+  wrap(async (req, res) => { ok(res, await remoteSessions.eligible(req.service, req.query?.query || req.query?.q || req.query?.search || '')); }));
 
 router.post(R,
   requireService({ scope: credentials.SCOPES.REMOTE_VIEW }),
