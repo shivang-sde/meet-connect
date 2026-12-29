@@ -6,7 +6,7 @@
 // and nothing more.
 //
 //   source_system    HRMS or CRM — bound at issue time, never from the request
-//   source_tenant_id the tenant it may act for (NULL = any tenant of its system)
+//   source_tenant_id the tenant it may act for (NULL = shared HRMS credential)
 //   scopes           what it may attempt; meeting access is still checked later
 //
 // Storage: a public key id (`sck_hrms_<12 hex>`) and a SHA-256 hash of
@@ -25,6 +25,7 @@ const { v4: uuidv4 } = require('uuid');
 const { pool } = require('../config/db');
 const { AppError } = require('../middleware/errorHandler');
 const audit = require('./auditService');
+const serviceIdentity = require('./serviceIdentity');
 const { SOURCE_SYSTEMS } = require('../config/workspace');
 
 // ── the request contract ──
@@ -49,6 +50,7 @@ const SCOPES = Object.freeze({
   REMOTE_SESSION_END: 'remote.session.end', // v1.4 (Phase 5.6): end a remote session normally
   REMOTE_SESSION_TERMINATE: 'remote.session.terminate', // v1.4 (Phase 5.6): emergency-terminate a remote session
   REMOTE_AUDIT_READ: 'remote.audit.read', // v1.4 (Phase 5.6): read remote session state/audit history
+  DESKTOP_AUTH: 'desktop.auth',           // Phase 4: desktop SSO source backend authentication
 });
 const SCOPE_LIST = Object.values(SCOPES);
 
@@ -87,7 +89,7 @@ const refuse = (code = 'SERVICE_AUTH_FAILED') => new AppError('Service authentic
 // ── issue / rotate / revoke ──
 
 async function issue({
-  sourceSystem, sourceTenantId, label = null, scopes = SCOPE_LIST,
+  sourceSystem, sourceTenantId, shared = false, label = null, scopes = SCOPE_LIST,
   expiresAt = null, rotatedFrom = null, actorPrincipalId = null, ip = null, conn = null,
 }) {
   const system = String(sourceSystem || '').toUpperCase();
@@ -96,17 +98,33 @@ async function issue({
   // Policy (Phase 5.2): a credential is bound to ONE registered source tenant.
   // Registration is the existing admin action that writes a source_tenants row;
   // this check never creates one.
-  const tenant = sourceTenantId === null || sourceTenantId === undefined ? '' : String(sourceTenantId).trim();
-  if (!tenant) throw new AppError('A source tenant id is required', 400, 'TENANT_REQUIRED');
-  if (tenant.length > 191) throw new AppError('Source tenant id must be 1-191 characters', 400);
+  // Shared mode (explicit, HRMS only): source_tenant_id is NULL and every
+  // request must name its tenant in X-Connect-Source-Tenant. The claim is
+  // validated for registration, active status and active workspace mapping
+  // when the credential is verified.
+  const isShared = shared === true;
+  if (isShared && system !== 'HRMS') {
+    throw new AppError('Shared credentials are only supported for HRMS', 400, 'SHARED_NOT_SUPPORTED');
+  }
+  let tenant = null;
+  if (isShared) {
+    if (sourceTenantId !== null && sourceTenantId !== undefined && String(sourceTenantId).trim() !== '') {
+      throw new AppError('A shared credential must not be bound to a source tenant', 400, 'TENANT_NOT_ALLOWED');
+    }
+  } else {
+    tenant = sourceTenantId === null || sourceTenantId === undefined ? '' : String(sourceTenantId).trim();
+    if (!tenant) throw new AppError('A source tenant id is required', 400, 'TENANT_REQUIRED');
+    if (tenant.length > 191) throw new AppError('Source tenant id must be 1-191 characters', 400);
 
+    const run = conn || pool;
+    const [[registered]] = await run.query(
+      "SELECT id, status FROM source_tenants WHERE source_system = ? AND source_tenant_id = ?",
+      [system, tenant],
+    );
+    if (!registered) throw new AppError('That source tenant is not registered for this source system', 400, 'TENANT_NOT_REGISTERED');
+    if (registered.status !== 'active') throw new AppError('That source tenant is not active', 400, 'TENANT_NOT_ACTIVE');
+  }
   const run = conn || pool;
-  const [[registered]] = await run.query(
-    "SELECT id, status FROM source_tenants WHERE source_system = ? AND source_tenant_id = ?",
-    [system, tenant],
-  );
-  if (!registered) throw new AppError('That source tenant is not registered for this source system', 400, 'TENANT_NOT_REGISTERED');
-  if (registered.status !== 'active') throw new AppError('That source tenant is not active', 400, 'TENANT_NOT_ACTIVE');
 
   const list = [...new Set((Array.isArray(scopes) ? scopes : [scopes]).map((s) => String(s || '').trim()).filter(Boolean))];
   if (!list.length) throw new AppError('At least one scope is needed', 400);
@@ -145,14 +163,14 @@ async function issue({
   await audit.record({
     workspaceId: null, actorPrincipalId, action: rotatedFrom ? 'service_credential.rotated' : 'service_credential.issued',
     targetType: 'integration_credential', targetId: id, ip,
-    detail: { keyId, sourceSystem: system, sourceTenantId: tenant, scopes: list, expiresAt: expires ? expires.toISOString() : null, rotatedFrom },
+    detail: { keyId, sourceSystem: system, sourceTenantId: tenant, shared: isShared, scopes: list, expiresAt: expires ? expires.toISOString() : null, rotatedFrom },
     conn,
   });
 
   // The plaintext exists only in this return value. Callers hand it straight to
   // the operator and must never store it in a log, a row or an API response.
   return {
-    id, keyId, sourceSystem: system, sourceTenantId: tenant, label, scopes: list,
+    id, keyId, sourceSystem: system, sourceTenantId: tenant, shared: isShared, label, scopes: list,
     expiresAt: expires, status: STATUS.ACTIVE, credential: `${keyId}.${secret}`,
   };
 }
@@ -200,7 +218,9 @@ async function rotate({ keyId, keepOld = false, expiresAt = null, label = null, 
   try {
     await conn.beginTransaction();
     const created = await issue({
-      sourceSystem: current.source_system, sourceTenantId: current.source_tenant_id, label: label || current.label,
+      sourceSystem: current.source_system, sourceTenantId: current.source_tenant_id,
+      shared: current.source_tenant_id === null || current.source_tenant_id === undefined,
+      label: label || current.label,
       scopes: current.scopes, expiresAt, rotatedFrom: current.id, actorPrincipalId, ip, conn,
     });
     if (!keepOld) {
@@ -265,7 +285,8 @@ async function setStatus({ keyId, status, actorPrincipalId = null, ip = null }) 
  *   requiredScope  a scope the credential must hold (403 when missing)
  *   requiredSource HRMS / CRM — a credential of the other source is refused
  *   tenantClaim    the tenant the request asks to act for; when the credential
- *                  is tenant-bound it must match
+ *                  is tenant-bound it must match; when it is shared it is
+ *                  required and must resolve to an active mapped tenant
  *
  * Returns { credentialId, keyId, sourceSystem, sourceTenantId, scopes, expiresAt }.
  * Everything in the result comes from the stored row, never from the request.
@@ -347,6 +368,35 @@ async function authenticate({ header, requiredScope = null, requiredSource = nul
       outcome: 'denied', detail: { reason: 'tenant_mismatch', keyId }, ip,
     });
     throw new AppError('That credential is bound to another tenant.', 403, 'SERVICE_TENANT_MISMATCH');
+  }
+
+  // A shared credential (source_tenant_id NULL) acts only for the tenant named
+  // in X-Connect-Source-Tenant, and that tenant must be registered, active,
+  // mapped to an active Connect workspace. Fail closed on every gap.
+  if (!row.source_tenant_id) {
+    const denyTenant = async (reason, message, code) => {
+      await audit.record({
+        workspaceId: null, action: 'service_auth.denied', targetType: 'integration_credential', targetId: row.id,
+        outcome: 'denied', detail: { reason, keyId }, ip,
+      });
+      throw new AppError(message, 403, code);
+    };
+    if (!claimed) {
+      await denyTenant('tenant_required', 'A source tenant header is required for this credential.', 'SERVICE_TENANT_REQUIRED');
+    }
+    const tenant = await serviceIdentity.tenantContext({ sourceSystem: row.source_system, sourceTenantId: claimed });
+    if (!tenant) {
+      await denyTenant('tenant_not_registered', 'That source tenant is not registered in Connect.', 'SERVICE_TENANT_NOT_REGISTERED');
+    }
+    if (tenant.tenantStatus !== 'active') {
+      await denyTenant('tenant_inactive', 'That source tenant is not active.', 'SERVICE_TENANT_INACTIVE');
+    }
+    if (!tenant.workspace) {
+      await denyTenant('tenant_not_mapped', 'That source tenant is not mapped to a Connect workspace.', 'SERVICE_TENANT_NOT_MAPPED');
+    }
+    if (tenant.workspace.status !== 'active') {
+      await denyTenant('workspace_inactive', 'That Connect workspace is not active.', 'SERVICE_WORKSPACE_INACTIVE');
+    }
   }
 
   // Best effort, throttled in SQL: one write per minute per credential at most.

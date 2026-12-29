@@ -538,3 +538,30 @@ test('native employee consent works and a stranger principal is refused', async 
   ).send({ access: 'view', decision: 'accept' });
   assert.equal(deniedRes.status, 403);
 });
+
+// ── Phase 1: shared credential tenant scoping ──
+
+test('a shared HRMS credential cannot reach another tenant remote session', async () => {
+  const shared = await credentials.issue({ sourceSystem: 'HRMS', shared: true, scopes: ALL_SCOPES, label: 'shared remote test' });
+  const a = await setup();
+  const b = await setup();
+  const reqWith = (r, tenant) => r
+    .set('X-Connect-Service-Credential', shared.credential)
+    .set('X-Connect-Source-Tenant', tenant);
+
+  const ref = uniq('remote-shared');
+  const created = await reqWith(h.request(h.app).post(BASE), a.tenant).send(createBody(a, ref));
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+
+  assert.equal((await reqWith(h.request(h.app).get(REF(ref)), a.tenant)).status, 200);
+  const byB = await reqWith(h.request(h.app).get(REF(ref)), b.tenant);
+  assert.equal(byB.status, 404);
+
+  const listB = await reqWith(h.request(h.app).get(`${BASE}?sourceUserId=${encodeURIComponent(b.requester)}`), b.tenant);
+  assert.equal(listB.status, 200, JSON.stringify(listB.body));
+  assert.equal(listB.body.data.sessions.some((s) => s.externalRemoteRef === ref), false);
+
+  const noTenant = await h.request(h.app).get(REF(ref)).set('X-Connect-Service-Credential', shared.credential);
+  assert.equal(noTenant.status, 403);
+  assert.equal(noTenant.body.code, 'SERVICE_TENANT_REQUIRED');
+});

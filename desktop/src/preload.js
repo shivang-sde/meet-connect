@@ -81,6 +81,12 @@ contextBridge.exposeInMainWorld('allatoneDesktop', {
   },
   // tests only — the app ignores these unless started with --test-hooks
   test: { minimize: () => ipcRenderer.send('test:minimize'), hide: () => ipcRenderer.send('test:hide'), muteKey: () => ipcRenderer.send('test:mute-key') },
+  // desktop source sign-in (HRMS / CRM) via system browser + deep link
+  auth: {
+    start: (source) => ipcRenderer.invoke('desktop-auth:start', String(source || '')),
+    cancel: () => ipcRenderer.invoke('desktop-auth:cancel'),
+    onEvent: (fn) => { const h = (_e, m) => fn(m); ipcRenderer.on('desktop:auth', h); return () => ipcRenderer.removeListener('desktop:auth', h); },
+  },
 });
 
 if (/^https?:$/.test(location.protocol) && window === window.top) {

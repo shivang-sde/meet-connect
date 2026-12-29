@@ -20,10 +20,11 @@
 //   --control-dry-run · --test-hooks   (testing)
 // ─────────────────────────────────────────────────────────────
 
-const { app, BrowserWindow, Tray, Menu, Notification, nativeImage, shell, session, ipcMain, desktopCapturer, dialog, screen, globalShortcut } = require('electron');
+const { app, BrowserWindow, Tray, Menu, Notification, nativeImage, shell, session, ipcMain, desktopCapturer, dialog, screen, globalShortcut, safeStorage } = require('electron');
 const { Control } = require('./control');
 const { Calls } = require('./calls');
 const { startBridge } = require('./bridge');
+const { createDesktopAuth } = require('./desktopAuth');
 // light / dark, as chosen in HRMS (the page tells us) — for the app's own small windows
 let theme = 'light';
 const getTheme = () => theme;
@@ -41,6 +42,7 @@ const CONNECT_PAGE = /^\/($|home\/?$|(portal\/|intern\/)?chat\/?$|chatapp|login|
 const arg = (k) => (process.argv.find((a) => a.startsWith(`--${k}=`)) || '').split('=').slice(1).join('=');
 const APP_URL = (arg('url') || process.env.SELLPARK_CONNECT_URL || process.env.ALLATONE_CONNECT_URL || 'https://meet.sellspark.in').replace(/\/$/, '');
 const HRMS_ORIGIN = new URL(arg('hrms-url') || process.env.SELLPARK_HRMS_URL || process.env.ALLATONE_URL || 'https://hrms.sellspark.in').origin;
+const CRM_URL = (arg('crm-url') || process.env.SELLPARK_CRM_URL || process.env.ALLATONE_CRM_URL || 'https://sparkcrm.sellspark.in').replace(/\/$/, '');
 const ORIGIN = new URL(APP_URL).origin;
 // every window identifies as plain Chrome (no "Electron" / "Allatone" product tokens) — Google refuses
 // sign-in in "embedded" browsers (Gmail window); HRMS pages still add AllatoneDesktop/<version> below
@@ -520,8 +522,8 @@ ipcMain.handle('update:check', () => { checkUpdates('page'); return { ...update,
 ipcMain.on('update:install', (e) => { if (fromUs(e)) installUpdate(); });
 
 // ── start ──
-app.on('second-instance', (_e, argv) => { const l = linkFrom(argv); show(l ? linkToUrl(l) : undefined); });
-app.on('open-url', (e, l) => { e.preventDefault(); show(linkToUrl(l)); });
+app.on('second-instance', (_e, argv) => { const l = linkFrom(argv); if (l && l.startsWith(`${SCHEME}://auth/callback`)) { desktopAuth.handleCallback(l); return; } show(l ? linkToUrl(l) : undefined); });
+app.on('open-url', (e, l) => { e.preventDefault(); if (l && l.startsWith(`${SCHEME}://auth/callback`)) { desktopAuth.handleCallback(l); return; } show(linkToUrl(l)); });
 app.on('before-quit', () => { quitting = true; control?.disarm('quit'); });
 app.on('will-quit', () => { try { globalShortcut.unregisterAll(); } catch { /* */ } });
 app.on('window-all-closed', () => { /* stays in the tray */ });
@@ -535,14 +537,20 @@ app.whenReady().then(() => {
   if (!CONNECT) bridge = startBridge({ control, origins: [ORIGIN, 'https://hrms.allatone.in', 'https://office.allatone.in'], version: app.getVersion(), log,
     updates: { state: () => ({ ...update, current: app.getVersion(), packaged: app.isPackaged }), check: () => checkUpdates('page'), install: () => installUpdate() } });
   setupSession();
+  const desktopAuth = createDesktopAuth({ app, safeStorage, session, shell, log, APP_URL, HRMS_URL: HRMS_ORIGIN, CRM_URL, getUserWindow: () => win, notifyRenderer: (m) => { if (win && !win.isDestroyed()) win.webContents.send('desktop:auth', m); } });
+  desktopAuth.init();
+  ipcMain.handle('desktop-auth:start', (e, source) => (fromUs(e) ? desktopAuth.start(String(source || '')) : { ok: false, error: 'not allowed' }));
+  ipcMain.handle('desktop-auth:cancel', (e) => (fromUs(e) ? desktopAuth.cancelCurrent() : { ok: false, error: 'not allowed' }));
   // first run: start with Windows (switch off in the tray menu)
   const first = path.join(app.getPath('userData'), '.first-run');
   if (app.isPackaged && !fs.existsSync(first)) { app.setLoginItemSettings({ ...LOGIN, openAtLogin: true }); try { fs.writeFileSync(first, '1'); } catch { /* */ } }
-  const l = linkFrom(process.argv);
+  const startupLink = linkFrom(process.argv);
+  const startupCallback = !!startupLink && startupLink.startsWith(`${SCHEME}://auth/callback`);
   // just updated → back on the page you were on
   let resume = null;
   try { const r = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'resume.json'), 'utf8')); fs.unlinkSync(path.join(app.getPath('userData'), 'resume.json')); if (Date.now() - r.at < 10 * 60000 && String(r.url).startsWith(ORIGIN)) resume = r.url; } catch { /* none */ }
-  createWindow(l ? linkToUrl(l) : resume, process.argv.includes('--hidden') && !resume);
+  createWindow(startupCallback ? null : (startupLink ? linkToUrl(startupLink) : resume), process.argv.includes('--hidden') && !resume && !startupCallback);
+  if (startupCallback) setTimeout(() => { try { desktopAuth.handleCallback(startupLink); } catch (e) { log('startup callback failed', e.message); } }, 1500);
   tray = new Tray(ICON);
   tray.on('click', () => show());
   trayMenu();

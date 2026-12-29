@@ -1,0 +1,10 @@
+{
+  "sourceTenantId": "org-2",
+  "sourceTenantRowId": "efbf44eb-af50-4769-98d4-c8ee21321ddd",
+  "workspaceId": "53c52aec-fd39-4268-a82e-dbedca09ad3a",
+  "adminHrmsUserId": 35,
+  "employeeHrmsUserId": 101,
+  "adminPrincipalId": "37f6266c-7754-4a12-a521-98ba8ed3b89c",
+  "employeePrincipalId": "14b9c595-cec6-4693-86d3-7d9495b6517e",
+  "credentialKeyId": "sck_hrms_e870aa7ec9f8"
+}

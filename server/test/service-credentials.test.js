@@ -10,6 +10,9 @@
 
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const { execFileSync } = require('node:child_process');
+const path = require('node:path');
 const h = require('./helpers');
 const credentials = require('../src/services/integrationCredentialService');
 const { requireService } = require('../src/middleware/serviceAuth');
@@ -48,6 +51,7 @@ test('a valid HRMS credential is accepted', async () => {
   assert.equal(res.body.data.credential.sourceSystem, 'HRMS');
   assert.equal(res.body.data.credential.tenantBinding, 'bound');
   assert.deepEqual([...res.body.data.credential.scopes].sort(), [
+    'desktop.auth',
     'meet.cancel', 'meet.create', 'meet.end', 'meet.events.ack', 'meet.events.read',
     'meet.integration', 'meet.invite', 'meet.join', 'meet.read', 'meet.update',
     'remote.audit.read', 'remote.control.activate', 'remote.control.request',
@@ -325,4 +329,171 @@ test('the middleware refuses a route that declares no scope', async () => {
   const err = await new Promise((resolve) => mw({ get: () => null, ip: null }, {}, resolve));
   assert.equal(err.statusCode, 500);
   assert.equal(err.code, 'SERVICE_SCOPE_UNDECLARED');
+});
+
+// ── Phase 1: shared HRMS credential ──
+
+let sharedSeq = 0;
+const newTenantName = (p = 'tenant-shared') => `${p}-${Date.now()}-${++sharedSeq}`;
+
+/** A registered HRMS tenant linked to a workspace, with optional non-active state. */
+async function makeTenant({ tenantStatus = 'active', workspaceStatus = 'active', mapped = true } = {}) {
+  const ext = newTenantName();
+  if (!mapped) {
+    // Registered tenant with no workspace_source_links row.
+    const id = crypto.randomUUID();
+    await h.pool.execute('INSERT INTO source_tenants (id, source_system, source_tenant_id, status) VALUES (?, ?, ?, ?)', [id, 'HRMS', ext, tenantStatus]);
+    return { ext, tenantRowId: id, workspaceId: null };
+  }
+  const w = await h.makeWorkspace('Shared credential workspace');
+  await h.workspaces.linkSource({ workspaceId: w.id, sourceSystem: 'HRMS', sourceTenantId: ext });
+  const [[t]] = await h.pool.query('SELECT id FROM source_tenants WHERE source_system = ? AND source_tenant_id = ?', ['HRMS', ext]);
+  if (tenantStatus !== 'active') await h.pool.execute('UPDATE source_tenants SET status = ? WHERE id = ?', [tenantStatus, t.id]);
+  if (workspaceStatus !== 'active') await h.pool.execute('UPDATE connect_workspaces SET status = ? WHERE id = ?', [workspaceStatus, w.id]);
+  return { ext, tenantRowId: t.id, workspaceId: w.id };
+}
+
+const withCredentialAndTenant = (credential, tenant) => {
+  const req = h.request(h.app).get(WHOAMI).set('X-Connect-Service-Credential', credential);
+  return tenant === undefined || tenant === null ? req : req.set('X-Connect-Source-Tenant', tenant);
+};
+
+test('a shared HRMS credential is issued with source_tenant_id NULL', async () => {
+  const c = await credentials.issue({ sourceSystem: 'HRMS', shared: true, label: 'HRMS shared' });
+  assert.equal(c.shared, true);
+  assert.equal(c.sourceTenantId, null);
+  const [[row]] = await h.pool.query('SELECT source_tenant_id FROM integration_service_credentials WHERE id = ?', [c.id]);
+  assert.equal(row.source_tenant_id, null);
+});
+
+test('a shared CRM credential is refused and CRM behavior is unchanged', async () => {
+  await assert.rejects(
+    () => credentials.issue({ sourceSystem: 'CRM', shared: true }),
+    (e) => e.statusCode === 400 && e.code === 'SHARED_NOT_SUPPORTED',
+  );
+  await assert.rejects(
+    () => credentials.issue({ sourceSystem: 'HRMS', sourceTenantId: HRMS_TENANT, shared: true }),
+    (e) => e.statusCode === 400 && e.code === 'TENANT_NOT_ALLOWED',
+  );
+  // Bound CRM credential keeps working exactly as before.
+  const res = await withCredential(CRM_CRED.credential);
+  assert.equal(res.status, 200);
+  assert.equal(res.body.data.tenant.sourceTenantId, CRM_TENANT);
+});
+
+test('one shared HRMS credential serves multiple registered active HRMS tenants', async () => {
+  const c = await credentials.issue({ sourceSystem: 'HRMS', shared: true });
+  const a = await makeTenant();
+  const b = await makeTenant();
+
+  const resA = await withCredentialAndTenant(c.credential, a.ext);
+  assert.equal(resA.status, 200, JSON.stringify(resA.body));
+  assert.equal(resA.body.data.credential.tenantBinding, 'claimed');
+  assert.equal(resA.body.data.credential.sourceSystem, 'HRMS');
+  assert.equal(resA.body.data.tenant.sourceTenantId, a.ext);
+  assert.equal(resA.body.data.tenant.workspace.id, a.workspaceId);
+
+  const resB = await withCredentialAndTenant(c.credential, b.ext);
+  assert.equal(resB.status, 200, JSON.stringify(resB.body));
+  assert.equal(resB.body.data.tenant.sourceTenantId, b.ext);
+  assert.equal(resB.body.data.tenant.workspace.id, b.workspaceId);
+});
+
+test('a shared HRMS credential without a tenant header is rejected', async () => {
+  const c = await credentials.issue({ sourceSystem: 'HRMS', shared: true });
+  const res = await withCredentialAndTenant(c.credential);
+  assert.equal(res.status, 403);
+  assert.equal(res.body.code, 'SERVICE_TENANT_REQUIRED');
+});
+
+test('a shared HRMS credential rejects an unregistered tenant', async () => {
+  const c = await credentials.issue({ sourceSystem: 'HRMS', shared: true });
+  const res = await withCredentialAndTenant(c.credential, 'tenant-never-registered-shared');
+  assert.equal(res.status, 403);
+  assert.equal(res.body.code, 'SERVICE_TENANT_NOT_REGISTERED');
+});
+
+test('a shared HRMS credential rejects an inactive tenant', async () => {
+  const c = await credentials.issue({ sourceSystem: 'HRMS', shared: true });
+  const t = await makeTenant({ tenantStatus: 'inactive' });
+  const res = await withCredentialAndTenant(c.credential, t.ext);
+  assert.equal(res.status, 403);
+  assert.equal(res.body.code, 'SERVICE_TENANT_INACTIVE');
+});
+
+test('a shared HRMS credential rejects a tenant with no workspace mapping', async () => {
+  const c = await credentials.issue({ sourceSystem: 'HRMS', shared: true });
+  const t = await makeTenant({ mapped: false });
+  const res = await withCredentialAndTenant(c.credential, t.ext);
+  assert.equal(res.status, 403);
+  assert.equal(res.body.code, 'SERVICE_TENANT_NOT_MAPPED');
+});
+
+test('a shared HRMS credential rejects an inactive workspace', async () => {
+  const c = await credentials.issue({ sourceSystem: 'HRMS', shared: true });
+  const t = await makeTenant({ workspaceStatus: 'suspended' });
+  const res = await withCredentialAndTenant(c.credential, t.ext);
+  assert.equal(res.status, 403);
+  assert.equal(res.body.code, 'SERVICE_WORKSPACE_INACTIVE');
+});
+
+test('a shared HRMS credential still enforces scopes', async () => {
+  const c = await credentials.issue({ sourceSystem: 'HRMS', shared: true, scopes: ['meet.read'] });
+  const t = await makeTenant();
+  const res = await withCredentialAndTenant(c.credential, t.ext);
+  assert.equal(res.status, 403);
+  assert.equal(res.body.code, 'SERVICE_SCOPE_REQUIRED');
+});
+
+test('rotating a shared credential preserves shared mode and tenant binding', async () => {
+  const old = await credentials.issue({ sourceSystem: 'HRMS', shared: true });
+  const rotated = await credentials.rotate({ keyId: old.keyId });
+  assert.equal(rotated.shared, true);
+  assert.equal(rotated.sourceTenantId, null);
+  const [[row]] = await h.pool.query('SELECT source_tenant_id FROM integration_service_credentials WHERE id = ?', [rotated.id]);
+  assert.equal(row.source_tenant_id, null);
+  assert.equal((await withCredential(old.credential)).status, 401);
+
+  const t = await makeTenant();
+  assert.equal((await withCredentialAndTenant(rotated.credential, t.ext)).status, 200);
+});
+
+test('rotating a tenant-bound credential stays bound to the same tenant', async () => {
+  const old = await credentials.issue({ sourceSystem: 'HRMS', sourceTenantId: HRMS_TENANT });
+  const rotated = await credentials.rotate({ keyId: old.keyId });
+  assert.equal(rotated.shared, false);
+  assert.equal(rotated.sourceTenantId, HRMS_TENANT);
+  const res = await withCredential(rotated.credential);
+  assert.equal(res.status, 200);
+  assert.equal(res.body.data.credential.tenantBinding, 'bound');
+});
+
+test('a tenant-bound HRMS credential still rejects another tenant and still works without a header', async () => {
+  const res = await withCredentialAndTenant(HRMS_CRED.credential, HRMS_TENANT);
+  assert.equal(res.status, 200);
+  assert.equal(res.body.data.credential.tenantBinding, 'bound');
+  const mismatch = await withCredentialAndTenant(HRMS_CRED.credential, CRM_TENANT);
+  assert.equal(mismatch.status, 403);
+  assert.equal(mismatch.body.code, 'SERVICE_TENANT_MISMATCH');
+});
+
+test('the credential CLI issues a shared HRMS credential with --shared', async () => {
+  const script = path.join(__dirname, '..', 'scripts', 'integration-credential.js');
+  const out = execFileSync(process.execPath, [script, 'issue', '--source', 'HRMS', '--shared', '--label', 'cli shared test'], {
+    cwd: path.join(__dirname, '..'), encoding: 'utf8', env: process.env,
+  });
+  const keyId = (out.match(/key id\s*:\s*(sck_hrms_[a-f0-9]{12})/) || [])[1];
+  assert.ok(keyId, 'CLI printed a key id');
+  assert.match(out, /any tenant/);
+  const row = await credentials.getByKeyId(keyId);
+  assert.equal(row.source_tenant_id, null);
+  assert.equal(row.source_system, 'HRMS');
+  await credentials.revoke({ keyId, reason: 'test cleanup' });
+});
+
+test('the credential CLI refuses --shared for CRM', async () => {
+  const script = path.join(__dirname, '..', 'scripts', 'integration-credential.js');
+  assert.throws(() => execFileSync(process.execPath, [script, 'issue', '--source', 'CRM', '--shared'], {
+    cwd: path.join(__dirname, '..'), encoding: 'utf8', env: process.env, stdio: 'pipe',
+  }));
 });

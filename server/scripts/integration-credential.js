@@ -6,7 +6,11 @@
 //
 //   node scripts/integration-credential.js list [--source HRMS|CRM]
 //   node scripts/integration-credential.js issue --source HRMS --tenant <id> [--label "HRMS Meet"] [--expires 2027-01-31] [--scopes meet.integration,meet.create,meet.read]
+//   node scripts/integration-credential.js issue --source HRMS --shared [--label "HRMS backend"] [--expires …] [--scopes …]
+//     --shared issues an HRMS credential bound to no tenant (source_tenant_id NULL).
+//     Every request must then send X-Connect-Source-Tenant with its tenant id.
 //   node scripts/integration-credential.js rotate --key-id sck_hrms_xxxxxxxxxxxx [--keep-old] [--expires …]
+//     Rotation preserves the existing mode: a shared credential stays shared.
 //
 // Policy (Phase 5.2): the source tenant must already be registered for that
 // source system (an admin action; this tool never registers one), and every
@@ -67,10 +71,14 @@ const showSecret = (r, heading) => {
     case 'issue': {
       const source = flag('source');
       if (!source) throw new Error('--source HRMS|CRM is required');
-      if (!flag('tenant', null)) throw new Error('--tenant <registered source tenant id> is required');
+      const shared = args.includes('--shared');
+      const tenant = flag('tenant', null);
+      if (shared && tenant) throw new Error('--shared cannot be used with --tenant');
+      if (!shared && !tenant) throw new Error('--tenant <registered source tenant id> or --shared is required');
       const r = await service.issue({
         sourceSystem: source,
-        sourceTenantId: flag('tenant', null),
+        sourceTenantId: shared ? null : tenant,
+        shared,
         label: flag('label', null),
         scopes: String(flag('scopes', service.SCOPE_LIST.join(','))).split(',').map((s) => s.trim()).filter(Boolean),
         expiresAt: flag('expires', null),
@@ -100,7 +108,8 @@ const showSecret = (r, heading) => {
     }
     default:
       console.log('Usage: node scripts/integration-credential.js <list|issue|rotate|revoke|disable|enable> [options]');
-      console.log('  --source HRMS|CRM   --tenant <registered id>   --label <text>   --expires YYYY-MM-DD');
+      console.log('  --source HRMS|CRM   --tenant <registered id>   --shared (HRMS only)');
+      console.log('  --label <text>   --expires YYYY-MM-DD');
       console.log('  --key-id <key id>   --keep-old   --scopes meet.integration,meet.create,meet.read');
       console.log('  expiry: 90 days by default, maximum 365 days');
       process.exitCode = cmd ? 1 : 0;

@@ -138,6 +138,7 @@ async function truncateAll() {
     'external_meeting_links', 'external_meeting_events', 'external_meeting_invitations',
     'remote_session_events', 'remote_sessions', 'remote_consent_replays',
     'audit_log', 'directory_sync_state', 'company_mappings',
+    'desktop_auth_codes', 'desktop_auth_attempts',
     'auth_sessions', 'connect_principals', 'connect_workspaces', 'source_tenants', 'user_presence', 'handoff_replay_records'];
   // FOREIGN_KEY_CHECKS is session state: pin disable, deletes and restore to
   // one pooled connection, otherwise the restore can run on a different

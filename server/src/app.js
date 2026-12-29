@@ -56,6 +56,7 @@ app.use('/api/meet', require('./routes/meetRoutes'));
 app.use('/api/alert-calls', require('./routes/alertCallRoutes'));
 app.use('/api/reminders', require('./routes/reminderRoutes'));    // reminders live in HRMS (passed on)
 app.use('/api/connect', require('./routes/connectRoutes'));
+app.use('/api/connect/desktop', require('./routes/desktopAuthRoutes'));
 app.use('/api/integration', require('./routes/integrationRoutes'));
 app.use('/api/service', require('./routes/serviceRoutes'));
 app.use('/api/remote', require('./routes/remoteRoutes'));    // Remote Desk native consent/input checks (Phase 5.6)

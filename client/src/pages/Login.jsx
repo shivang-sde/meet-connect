@@ -205,8 +205,26 @@ export default function Login() {
               <span className="bg-white/0 px-2">or sign in with your source account</span>
             </div>
             <div className="grid grid-cols-2 gap-3">
-              <button type="button" disabled={handoffBusy} onClick={() => { window.location.href = `${import.meta.env.VITE_HRMS_URL || 'https://hrms.sellspark.in'}/login?returnTo=${encodeURIComponent(window.location.origin + '/login?source=hrms')}`; }} className="rounded-xl border border-slate-200 bg-white/80 px-3 py-2.5 text-[0.875rem] font-semibold text-slate-700 hover:bg-slate-50">HRMS</button>
-              <button type="button" disabled={handoffBusy} onClick={() => { window.location.href = `${import.meta.env.VITE_CRM_URL || 'https://sparkcrm.sellspark.in'}/login?returnTo=${encodeURIComponent(window.location.origin + '/login?source=crm')}`; }} className="rounded-xl border border-slate-200 bg-white/80 px-3 py-2.5 text-[0.875rem] font-semibold text-slate-700 hover:bg-slate-50">CRM</button>
+              <button type="button" disabled={handoffBusy} onClick={async () => {
+                const ad = window.allatoneDesktop?.auth;
+                if (ad) {
+                  const r = await ad.start('HRMS');
+                  if (!r?.ok) toast.error(r?.error || 'Desktop sign-in failed');
+                  else window.alert(`Enter this code in your browser to approve: ${r.userCode}`);
+                } else {
+                  window.location.href = `${import.meta.env.VITE_HRMS_URL || 'https://hrms.sellspark.in'}/login?returnTo=${encodeURIComponent(window.location.origin + '/login?source=hrms')}`;
+                }
+              }} className="rounded-xl border border-slate-200 bg-white/80 px-3 py-2.5 text-[0.875rem] font-semibold text-slate-700 hover:bg-slate-50">HRMS</button>
+              <button type="button" disabled={handoffBusy} onClick={async () => {
+                const ad = window.allatoneDesktop?.auth;
+                if (ad) {
+                  const r = await ad.start('CRM');
+                  if (!r?.ok) toast.error(r?.error || 'Desktop sign-in failed');
+                  else window.alert(`Enter this code in your browser to approve: ${r.userCode}`);
+                } else {
+                  window.location.href = `${import.meta.env.VITE_CRM_URL || 'https://sparkcrm.sellspark.in'}/login?returnTo=${encodeURIComponent(window.location.origin + '/login?source=crm')}`;
+                }
+              }} className="rounded-xl border border-slate-200 bg-white/80 px-3 py-2.5 text-[0.875rem] font-semibold text-slate-700 hover:bg-slate-50">CRM</button>
             </div>
           </form>
         ))}

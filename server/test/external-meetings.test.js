@@ -350,3 +350,36 @@ test('the existing interview integration is unchanged', async () => {
   const missingSecret = await h.request(h.app).post('/api/integration/meetings/interview').send({});
   assert.equal(missingSecret.status, 404);
 });
+
+// ── Phase 1: shared credential tenant scoping ──
+
+test('a shared HRMS credential is scoped to its X-Connect-Source-Tenant tenant', async () => {
+  const shared = await credentials.issue({ sourceSystem: 'HRMS', shared: true, label: 'shared meeting test' });
+  const a = await setupSource();
+  const b = await setupSource();
+  const reqWith = (r, tenant) => r
+    .set('X-Connect-Service-Credential', shared.credential)
+    .set('X-Connect-Source-Tenant', tenant);
+
+  const body = attachUser(a, meetingBody());
+  const created = await reqWith(h.request(h.app).post(CREATE), a.tenant).send(body);
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const ref = body.externalMeetingRef;
+
+  // The same shared credential works for tenant A.
+  assert.equal((await reqWith(h.request(h.app).get(GET(ref)), a.tenant)).status, 200);
+
+  // Tenant B cannot read, update or cancel tenant A's meeting.
+  const readByB = await reqWith(h.request(h.app).get(GET(ref)), b.tenant);
+  assert.equal(readByB.status, 404);
+  const patchByB = await reqWith(h.request(h.app).patch(GET(ref)), b.tenant).send({ title: 'Hijacked' });
+  assert.equal(patchByB.status, 404);
+  const cancelByB = await reqWith(h.request(h.app).post(`${GET(ref)}/cancel`), b.tenant).send({ sourceUserId: b.sourceUserId });
+  assert.equal(cancelByB.status, 404);
+
+  // No tenant header is refused.
+  const noTenant = await h.request(h.app).get(GET(ref))
+    .set('X-Connect-Service-Credential', shared.credential);
+  assert.equal(noTenant.status, 403);
+  assert.equal(noTenant.body.code, 'SERVICE_TENANT_REQUIRED');
+});
