@@ -1,7 +1,7 @@
 {
   "name": "sellspark-connect",
   "productName": "Sellspark Connect",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "description": "Sellspark Connect for Windows — chat, calls and meetings",
   "author": "Sellpark",
   "private": true,

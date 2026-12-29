@@ -76,7 +76,7 @@ contextBridge.exposeInMainWorld('allatoneDesktop', {
   update: {
     state: () => ipcRenderer.invoke('update:state'),
     check: () => ipcRenderer.invoke('update:check'),
-    install: () => ipcRenderer.send('update:install'),
+    install: () => ipcRenderer.invoke('update:install'),
     onChange: (fn) => { const h = (_e, u) => fn(u); ipcRenderer.on('desktop:update', h); return () => ipcRenderer.removeListener('desktop:update', h); },
   },
   // tests only — the app ignores these unless started with --test-hooks

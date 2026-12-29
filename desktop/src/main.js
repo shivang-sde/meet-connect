@@ -25,6 +25,7 @@ const { Control } = require('./control');
 const { Calls } = require('./calls');
 const { startBridge } = require('./bridge');
 const { createDesktopAuth } = require('./desktopAuth');
+const { isMeetingActive } = require('./updateGuard');
 // light / dark, as chosen in HRMS (the page tells us) — for the app's own small windows
 let theme = 'light';
 const getTheme = () => theme;
@@ -68,10 +69,11 @@ let tray = null;
 let quitting = false;
 let unread = { total: 0, chat: 0, bell: 0 };
 let updateReady = false;
-// what the page shows: idle · checking · downloading (percent) · ready (version) · latest · error
-let update = { status: 'idle', version: null, percent: 0, current: null, error: null };
+// what the page shows: idle · checking · downloading (percent) · ready (version, blocked/message) · latest · error
+let update = { status: 'idle', version: null, percent: 0, current: null, error: null, blocked: false, message: null };
 function setUpdate(patch) {
   update = { ...update, ...patch, current: app.getVersion() };
+  if (patch.status && patch.status !== 'ready') { update.blocked = false; update.message = null; }
   if (win && !win.isDestroyed()) win.webContents.send('desktop:update', update);
   bridge?.broadcast?.({ t: 'update', ...update });   // HRMS in a browser on this PC (My settings)
   if (tray) trayMenu();
@@ -317,7 +319,7 @@ function trayMenu() {
     ...pages,
     { type: 'separator' },
     { label: 'Start with Windows', type: 'checkbox', checked: !!login.openAtLogin, click: (i) => { app.setLoginItemSettings({ ...LOGIN, openAtLogin: i.checked }); } },
-    updateReady ? { label: `Restart to update${update.version ? ` (${update.version})` : ''}`, click: () => installUpdate() } : { label: 'Check for updates', click: () => checkUpdates('tray') },
+    updateReady ? { label: `Restart to update${update.version ? ` (${update.version})` : ''}`, click: () => installUpdate('tray') } : { label: 'Check for updates', click: () => checkUpdates('tray') },
     { label: `Version ${app.getVersion()}`, enabled: false },
     { type: 'separator' },
     { label: `Quit ${NAME}`, click: () => { quitting = true; app.quit(); } },
@@ -401,6 +403,7 @@ function openMeetWindow(p) {
     if (calls?.isMini) calls.dropMini();
     win?.webContents.send('meeting:closed', meetPayload?.id);
     calls?.setState({ meeting: false, call: false, mic: false });
+    clearUpdateBlockIfFree();
     log('meeting window closed');
   });
   w.loadURL(`${APP_URL}/meet-window`);
@@ -474,9 +477,24 @@ if (process.argv.includes('--test-hooks')) {
 }
 
 // ── updates (from meet.sellspark.in/downloads/) ──
+const UPDATE_MEETING_MESSAGE = 'Finish your meeting or call first, then choose Restart & update.';
 let checking = false;
 // source: 'auto' (timer) · 'tray' (menu: answers in a box) · 'page' (the page shows the state)
 let wired = false;
+function meetingActive() { return isMeetingActive(calls, meetOpen); }
+function clearUpdateBlockIfFree() {
+  if (!meetingActive() && (update.blocked || update.message)) setUpdate({ blocked: false, message: null });
+}
+function showUpdateMeetingNotice() {
+  const options = {
+    type: 'info', title: NAME, message: 'Finish your meeting or call first',
+    detail: 'Sellspark Connect will stay open and will not restart during an active call or meeting. Choose Restart & update after it ends.',
+    buttons: ['OK'], defaultId: 0, noLink: true,
+  };
+  const parent = win && !win.isDestroyed() && win.isVisible() ? win : null;
+  const shown = parent ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options);
+  shown.catch(() => {});
+}
 function checkUpdates(source = 'auto') {
   if (!app.isPackaged) { if (source === 'tray') dialog.showMessageBox({ message: 'Updates work in the installed app.', icon: ICON }); setUpdate({ status: 'latest' }); return; }
   if (checking || updateReady) { if (updateReady) setUpdate({}); return; }
@@ -509,17 +527,25 @@ function checkUpdates(source = 'auto') {
 }
 let lastSource = 'auto';
 // one click: install silently, then Allatone opens again on the same page
-function installUpdate() {
-  if (!updateReady) return;
+function installUpdate(source = 'page') {
+  if (!updateReady) return false;
+  if (meetingActive()) {
+    setUpdate({ status: 'ready', blocked: true, message: UPDATE_MEETING_MESSAGE });
+    log('update blocked: meeting in progress');
+    if (source === 'tray' || !win || win.isDestroyed() || !win.isVisible()) showUpdateMeetingNotice();
+    return false;
+  }
+  setUpdate({ blocked: false, message: null });
   try { if (win && !win.isDestroyed()) fs.writeFileSync(path.join(app.getPath('userData'), 'resume.json'), JSON.stringify({ url: win.webContents.getURL(), at: Date.now() })); } catch { /* */ }
   log('installing update', update.version || '');
   quitting = true;
   control?.disarm('update');
   setImmediate(() => require('electron-updater').autoUpdater.quitAndInstall(true, true));   // silent, then run
+  return true;
 }
 ipcMain.handle('update:state', () => ({ ...update, current: app.getVersion(), packaged: app.isPackaged }));
 ipcMain.handle('update:check', () => { checkUpdates('page'); return { ...update, current: app.getVersion() }; });
-ipcMain.on('update:install', (e) => { if (fromUs(e)) installUpdate(); });
+ipcMain.handle('update:install', (e) => (fromUs(e) ? { ok: installUpdate('page') } : { ok: false, error: 'not allowed' }));
 
 // ── start ──
 app.on('second-instance', (_e, argv) => { const l = linkFrom(argv); if (l && l.startsWith(`${SCHEME}://auth/callback`)) { desktopAuth.handleCallback(l); return; } show(l ? linkToUrl(l) : undefined); });
@@ -531,7 +557,7 @@ app.on('window-all-closed', () => { /* stays in the tray */ });
 app.whenReady().then(() => {
   log('start', NAME, app.getVersion(), APP_URL);
   control = new Control({ icon: ICON, log, dataDir: app.getPath('userData'), dryRun: process.argv.includes('--control-dry-run') || process.env.ALLATONE_CONTROL_DRYRUN === '1', onChange: () => { if (tray) trayMenu(); }, theme: getTheme });
-  calls = new Calls({ icon: ICON, log, getWin: () => win, getSessionWin: () => (meetOpen() ? meetWin : win), show: () => show(), onChange: () => { if (tray) trayMenu(); }, theme: getTheme });
+  calls = new Calls({ icon: ICON, log, getWin: () => win, getSessionWin: () => (meetOpen() ? meetWin : win), show: () => show(), onChange: () => { clearUpdateBlockIfFree(); if (tray) trayMenu(); }, theme: getTheme });
   // HRMS in a browser on this PC can use the app for take control too (one install, no separate helper)
   // (Allatone Connect leaves the browser bridge to the Allatone app: one owner of the port)
   if (!CONNECT) bridge = startBridge({ control, origins: [ORIGIN, 'https://hrms.allatone.in', 'https://office.allatone.in'], version: app.getVersion(), log,
