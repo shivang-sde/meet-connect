@@ -72,6 +72,7 @@ services:
       - /etc/sellspark-secrets/connect/crm-public.pem:/run/secrets/crm_crm_public_key.pem:ro
     networks:
       - meeting_internal
+      - hrms_shared
     stop_grace_period: 20s
     healthcheck:
       test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:3200/api/health', r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
@@ -153,6 +154,9 @@ networks:
   meeting_internal:
     name: meeting-platform-internal
     driver: bridge
+  hrms_shared:
+    name: sellshrms_hrms-network
+    external: true
 
 volumes:
   meeting_mysql_data:
