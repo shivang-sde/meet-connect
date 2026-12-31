@@ -1,0 +1,8 @@
+version: 1.12.0
+files:
+  - url: Sellpark-Connect-Setup.exe
+    sha512: DmCTP537mEZMzW7JFJZhiuQrI+zRKsYVuMP33JXdWuYwxgD+IVMmkkIr4HwqIDAmsc2YAr1V9RHUFiVwx4KTPg==
+    size: 121364626
+path: Sellpark-Connect-Setup.exe
+sha512: DmCTP537mEZMzW7JFJZhiuQrI+zRKsYVuMP33JXdWuYwxgD+IVMmkkIr4HwqIDAmsc2YAr1V9RHUFiVwx4KTPg==
+releaseDate: '2026-12-29T09:42:27.125Z'
